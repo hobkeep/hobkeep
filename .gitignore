@@ -1,0 +1,25 @@
+# Build output
+/bin/
+/dist/
+/hobkeep
+/hobkeep.exe
+*.test
+*.out
+coverage.*
+
+# Local secrets and state: never commit
+.env
+.env.*
+*.pem
+*.key
+/secrets/
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json

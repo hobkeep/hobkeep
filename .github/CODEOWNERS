@@ -1,0 +1,9 @@
+# Every change needs review from a maintainer.
+* @smhuda
+
+# Supply-chain and security-sensitive paths.
+/.github/          @smhuda
+/SECURITY.md       @smhuda
+/go.mod            @smhuda
+/go.sum            @smhuda
+/internal/engine/  @smhuda

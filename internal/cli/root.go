@@ -1,0 +1,91 @@
+// Package cli wires the hobkeep command tree.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/spf13/cobra"
+	"golang.org/x/term"
+
+	"github.com/hobkeep/hobkeep/internal/buildinfo"
+	"github.com/hobkeep/hobkeep/internal/client"
+	"github.com/hobkeep/hobkeep/internal/paths"
+	"github.com/hobkeep/hobkeep/internal/tui"
+)
+
+type options struct {
+	socket string
+	info   buildinfo.Info
+}
+
+func (o *options) socketPath() (string, error) {
+	if o.socket != "" {
+		return o.socket, nil
+	}
+	return paths.SocketPath()
+}
+
+func (o *options) client() (*client.Client, error) {
+	p, err := o.socketPath()
+	if err != nil {
+		return nil, err
+	}
+	return client.New(p), nil
+}
+
+// NewRootCmd builds the hobkeep command tree.
+func NewRootCmd(info buildinfo.Info) *cobra.Command {
+	o := &options{info: info}
+	root := &cobra.Command{
+		Use:   "hobkeep",
+		Short: "Security-first, one-command local AI stack",
+		Long: "hobkeep runs a private AI stack on your own PC.\n\n" +
+			"Run without arguments in a terminal to open the dashboard.",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Args:          cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !isTerminal(cmd.InOrStdin()) || !isTerminal(cmd.OutOrStdout()) {
+				return cmd.Help()
+			}
+			c, err := o.client()
+			if err != nil {
+				return err
+			}
+			return tui.Run(cmd.Context(), o.info, c)
+		},
+	}
+	root.PersistentFlags().StringVar(&o.socket, "socket", "",
+		"path to the engine socket (default: per-user runtime dir; env "+paths.EnvSocket+")")
+
+	root.AddCommand(newVersionCmd(o), newEngineCmd(o))
+	return root
+}
+
+// Execute runs the CLI and returns the process exit code.
+func Execute() int {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cmd := NewRootCmd(buildinfo.Get())
+	if err := cmd.ExecuteContext(ctx); err != nil {
+		if !errors.Is(err, context.Canceled) {
+			fmt.Fprintln(os.Stderr, "hobkeep:", err)
+		}
+		return 1
+	}
+	return 0
+}
+
+func isTerminal(v any) bool {
+	f, ok := v.(interface{ Fd() uintptr })
+	if !ok {
+		return false
+	}
+	return term.IsTerminal(int(f.Fd())) //nolint:gosec // file descriptors fit in int
+}

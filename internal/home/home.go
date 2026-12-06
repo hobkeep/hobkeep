@@ -126,3 +126,11 @@ func CheckPrivate(dir string) error {
 	}
 	return nil
 }
+
+// EdgeDir holds hobkeep-edge's runtime inputs. The directory, not a single
+// file, is bind-mounted read-only into the edge container, so atomic
+// replacement (a new inode) is visible inside.
+func (l Layout) EdgeDir() string { return filepath.Join(l.State, "edge") }
+
+// EdgeKeys is the per-app API key store (hashes only).
+func (l Layout) EdgeKeys() string { return filepath.Join(l.EdgeDir(), "keys.json") }

@@ -63,7 +63,7 @@ func NewRootCmd(info buildinfo.Info) *cobra.Command {
 	root.PersistentFlags().StringVar(&o.socket, "socket", "",
 		"path to the engine socket (default: per-user runtime dir; env "+paths.EnvSocket+")")
 
-	root.AddCommand(newVersionCmd(o), newHardwareCmd(o), newUninstallCmd(), newEngineCmd(o))
+	root.AddCommand(newVersionCmd(o), newHardwareCmd(o), newKeysCmd(), newUninstallCmd(), newEngineCmd(o), newEdgeCmd())
 	return root
 }
 

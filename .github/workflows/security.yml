@@ -77,6 +77,21 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go tool -modfile=tools/go.mod gitleaks git . --no-banner --redact --exit-code 1
+      - name: gitleaks detects a planted hobkeep key
+        run: |
+          set -euo pipefail
+          export HOBKEEP_HOME="$RUNNER_TEMP/hobkeep-home"
+          mkdir -m 700 "$HOBKEEP_HOME"
+          planted="$RUNNER_TEMP/planted"
+          mkdir "$planted"
+          key="$(go run ./cmd/hobkeep keys create --label leak-test 2>/dev/null)"
+          printf 'OPENAI_API_KEY=%s\n' "$key" > "$planted/app.env"
+          report="$RUNNER_TEMP/leak.json"
+          if go tool -modfile=tools/go.mod gitleaks dir "$planted" --config .gitleaks.toml \
+              --no-banner --redact --report-format json --report-path "$report" --exit-code 1; then
+            echo "::error::gitleaks did not detect a planted hobkeep key"; exit 1
+          fi
+          grep -q '"RuleID": "hobkeep-api-key"' "$report"
 
   trivy-fs:
     runs-on: ubuntu-latest

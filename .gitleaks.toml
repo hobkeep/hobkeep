@@ -1,0 +1,11 @@
+# gitleaks config: the default rules plus hobkeep's own key format.
+title = "hobkeep"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "hobkeep-api-key"
+description = "hobkeep per-app API key"
+regex = '''\bhobkeep_[0-9a-f]{12}_[0-9A-Za-z]{43}\b'''
+keywords = ["hobkeep_"]

@@ -1,0 +1,506 @@
+package edge
+
+import (
+	"bufio"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hobkeep/hobkeep/internal/apikey"
+)
+
+// Server is a configured hobkeep-edge.
+type Server struct {
+	cfg    *Config
+	log    *slog.Logger
+	keys   *keySet
+	lim    *limiter
+	met    *metrics
+	master string
+	admin  string
+	hosts  map[string]string // host name -> sub
+
+	chatProxy, apiProxy, adminProxy *httputil.ReverseProxy
+
+	// Now is the clock; tests replace it.
+	Now func() time.Time
+}
+
+// New builds a server from a validated config. Secrets are read once here.
+func New(cfg *Config, log *slog.Logger) (*Server, error) {
+	s := &Server{cfg: cfg, log: log, lim: newLimiter(), met: newMetrics(), Now: time.Now, hosts: map[string]string{}}
+	tr := newTransport()
+	var err error
+	if cfg.ChatUpstream != "" {
+		s.hosts[SubChat+"."+cfg.Domain] = SubChat
+		if s.chatProxy, err = s.proxy(cfg.ChatUpstream, tr, true); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.APIUpstream != "" {
+		s.hosts[SubAPI+"."+cfg.Domain] = SubAPI
+		if s.master, err = readSecret(cfg.MasterKeyFile); err != nil {
+			return nil, fmt.Errorf("master key: %w", err)
+		}
+		if s.apiProxy, err = s.proxy(cfg.APIUpstream, tr, false); err != nil {
+			return nil, err
+		}
+		s.apiProxy.ModifyResponse = s.filterModels
+		s.keys = newKeySet(cfg.KeysFile, log)
+	}
+	if cfg.AdminUpstream != "" || cfg.AdminTokenFile != "" {
+		s.hosts[SubAdmin+"."+cfg.Domain] = SubAdmin
+		if s.admin, err = readSecret(cfg.AdminTokenFile); err != nil {
+			return nil, fmt.Errorf("admin token: %w", err)
+		}
+		if cfg.AdminUpstream != "" {
+			if s.adminProxy, err = s.proxy(cfg.AdminUpstream, tr, false); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(s.hosts) == 0 {
+		return nil, errors.New("no upstreams configured")
+	}
+	return s, nil
+}
+
+// newTransport talks only to upstreams inside the stack. It ignores
+// HTTP(S)_PROXY on purpose: a proxy variable in the container must not
+// divert model traffic.
+func newTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       90 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Minute, // first token after a cold model load
+		ExpectContinueTimeout: time.Second,
+	}
+}
+
+func (s *Server) proxy(target string, tr http.RoundTripper, keepHost bool) (*httputil.ReverseProxy, error) {
+	u, err := url.Parse(target)
+	if err != nil {
+		return nil, err
+	}
+	return &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(u)
+			pr.SetXForwarded()
+			if keepHost {
+				// Open WebUI builds absolute URLs from Host.
+				pr.Out.Host = pr.In.Host
+			}
+		},
+		Transport:     tr,
+		FlushInterval: -1, // stream tokens as they arrive
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			info(r).reason = "upstream_error"
+			s.log.Warn("upstream error", "host", info(r).host, "err", err)
+			writeError(w, http.StatusBadGateway, "upstream unavailable")
+		},
+	}, nil
+}
+
+// reqInfo collects what the access log records about a request.
+type reqInfo struct {
+	host   string
+	key    string
+	reason string
+	scope  *apikey.Record // set for /v1/models filtering
+}
+
+type ctxKey struct{}
+
+func info(r *http.Request) *reqInfo {
+	if v, ok := r.Context().Value(ctxKey{}).(*reqInfo); ok {
+		return v
+	}
+	return &reqInfo{}
+}
+
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := s.Now()
+	in := &reqInfo{host: "unknown"}
+	r = r.WithContext(context.WithValue(r.Context(), ctxKey{}, in))
+	rec := &recorder{ResponseWriter: w}
+	defer func() {
+		status := rec.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		if in.reason != "" && status >= 400 {
+			s.met.reject(in.host, in.reason)
+		} else {
+			s.met.request(in.host, in.key, status, rec.bytes)
+		}
+		s.log.Info("request",
+			"host", in.host,
+			"method", r.Method,
+			"path", logPath(r.URL.Path),
+			"status", status,
+			"bytes", rec.bytes,
+			"dur_ms", s.Now().Sub(start).Milliseconds(),
+			"key", in.key,
+			"reason", in.reason,
+			"remote", r.RemoteAddr,
+		)
+	}()
+
+	sub, ok := s.matchHost(r.Host)
+	if !ok {
+		s.deny(rec, in, http.StatusMisdirectedRequest, "unknown_host", "unknown host")
+		return
+	}
+	in.host = sub
+	if r.Method == http.MethodConnect || r.Method == http.MethodTrace {
+		s.deny(rec, in, http.StatusMethodNotAllowed, "bad_method", "method not allowed")
+		return
+	}
+	if hasDotSegment(r.URL.Path) || !strings.HasPrefix(r.URL.Path, "/") {
+		s.deny(rec, in, http.StatusBadRequest, "bad_path", "bad path")
+		return
+	}
+	if reason := s.checkOrigin(r, sub); reason != "" {
+		s.deny(rec, in, http.StatusForbidden, reason, "cross-origin request refused")
+		return
+	}
+	switch sub {
+	case SubChat:
+		s.chatProxy.ServeHTTP(rec, r)
+	case SubAPI:
+		s.serveAPI(rec, r, in)
+	case SubAdmin:
+		s.serveAdmin(rec, r, in)
+	}
+}
+
+func (s *Server) deny(w http.ResponseWriter, in *reqInfo, code int, reason, msg string) {
+	in.reason = reason
+	writeError(w, code, msg)
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": msg, "code": code}})
+}
+
+// matchHost maps a Host header to a served sub-host. The name must match
+// exactly (no trailing dot, no IP literal) and any port must be a public
+// port. Everything else is a rebinding attempt or a misconfigured client.
+func (s *Server) matchHost(h string) (string, bool) {
+	h = strings.ToLower(h)
+	name, port := h, ""
+	if i := strings.LastIndexByte(h, ':'); i >= 0 {
+		if strings.Contains(h, "]") || strings.Count(h, ":") > 1 {
+			return "", false
+		}
+		name, port = h[:i], h[i+1:]
+		p, err := strconv.Atoi(port)
+		if err != nil || !slices.Contains(s.cfg.PublicPorts, p) {
+			return "", false
+		}
+	}
+	sub, ok := s.hosts[name]
+	return sub, ok
+}
+
+// checkOrigin applies a resource isolation policy:
+//   - an Origin header, if present, must be this exact host;
+//   - a state-changing or WebSocket request to the chat host must carry
+//     one (browsers always send it for those);
+//   - Sec-Fetch-Site: cross-site is refused, except a top-level GET
+//     navigation to the chat host (a link to the UI from elsewhere).
+//
+// API and admin clients are usually not browsers and send neither header.
+func (s *Server) checkOrigin(r *http.Request, sub string) string {
+	safe := r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions
+	upgrade := isUpgrade(r)
+	if o := r.Header.Get("Origin"); o != "" {
+		u, err := url.Parse(o)
+		if err != nil || u.Scheme != "http" || !strings.EqualFold(u.Host, r.Host) || u.Path != "" {
+			return "bad_origin"
+		}
+	} else if sub == SubChat && (!safe || upgrade) {
+		return "missing_origin"
+	}
+	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+		nav := sub == SubChat && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			r.Header.Get("Sec-Fetch-Mode") == "navigate" && !upgrade
+		if !nav {
+			return "cross_site"
+		}
+	}
+	return ""
+}
+
+func isUpgrade(r *http.Request) bool {
+	for _, v := range r.Header.Values("Connection") {
+		for _, t := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(t), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasDotSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+func logPath(p string) string {
+	if len(p) > 256 {
+		return p[:256] + "..."
+	}
+	return p
+}
+
+// bearer returns the token from "Authorization: Bearer <token>".
+func bearer(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	const p = "bearer "
+	if len(h) > len(p) && strings.EqualFold(h[:len(p)], p) {
+		return strings.TrimSpace(h[len(p):])
+	}
+	return ""
+}
+
+// stripClientAuth removes every credential a client could send, so
+// nothing from the outside reaches an upstream.
+func stripClientAuth(h http.Header) {
+	for _, k := range []string{"Authorization", "Proxy-Authorization", "X-Api-Key", "Api-Key", "Cookie"} {
+		h.Del(k)
+	}
+}
+
+func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request, in *reqInfo) {
+	if r.URL.RawPath != "" {
+		s.deny(w, in, http.StatusBadRequest, "bad_path", "bad path")
+		return
+	}
+	tok := bearer(r)
+	if subtle.ConstantTimeCompare([]byte(tok), []byte(s.admin)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="hobkeep-admin"`)
+		s.deny(w, in, http.StatusUnauthorized, "admin_auth", "unauthorized")
+		return
+	}
+	in.key = "admin"
+	if r.URL.Path == "/metrics" && r.Method == http.MethodGet {
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+		s.met.write(w)
+		return
+	}
+	if s.adminProxy == nil {
+		s.deny(w, in, http.StatusNotFound, "unknown_route", "not found")
+		return
+	}
+	stripClientAuth(r.Header)
+	s.adminProxy.ServeHTTP(w, r)
+}
+
+// apiRoute maps an API path to a key-scope route and its one method.
+func apiRoute(p string) (apikey.Route, string, string, bool) {
+	switch p {
+	case "/v1/chat/completions":
+		return apikey.RouteChat, http.MethodPost, "", true
+	case "/v1/completions":
+		return apikey.RouteCompletions, http.MethodPost, "", true
+	case "/v1/embeddings":
+		return apikey.RouteEmbeddings, http.MethodPost, "", true
+	case "/v1/models":
+		return apikey.RouteModels, http.MethodGet, "", true
+	}
+	if id, ok := strings.CutPrefix(p, "/v1/models/"); ok && id != "" {
+		return apikey.RouteModels, http.MethodGet, id, true
+	}
+	return "", "", "", false
+}
+
+func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, in *reqInfo) {
+	if r.URL.RawPath != "" {
+		s.deny(w, in, http.StatusBadRequest, "bad_path", "bad path")
+		return
+	}
+	route, method, modelID, ok := apiRoute(r.URL.Path)
+	if !ok {
+		s.deny(w, in, http.StatusNotFound, "unknown_route", "not found")
+		return
+	}
+	if r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead) {
+		w.Header().Set("Allow", method)
+		s.deny(w, in, http.StatusMethodNotAllowed, "bad_method", "method not allowed")
+		return
+	}
+	now := s.Now()
+	rec, id, err := s.keys.verifier().Verify(bearer(r), now)
+	in.key = id
+	if err != nil {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="hobkeep", error="invalid_token"`)
+		s.deny(w, in, http.StatusUnauthorized, authReason(err), "invalid API key")
+		return
+	}
+	if !rec.AllowsRoute(route) {
+		s.deny(w, in, http.StatusForbidden, "route_scope", "this key may not call "+route)
+		return
+	}
+	if ok, wait := s.lim.allow(rec.ID, rec.RatePerMin, now); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		s.deny(w, in, http.StatusTooManyRequests, "rate_limited", "rate limit exceeded")
+		return
+	}
+
+	switch {
+	case modelID != "":
+		if !rec.AllowsModel(modelID) {
+			s.deny(w, in, http.StatusNotFound, "model_scope", "not found")
+			return
+		}
+	case method == http.MethodGet:
+		if !rec.AllowsModel(apikey.All) {
+			in.scope = &rec
+			// Get an identity body back so the list can be filtered.
+			r.Header.Del("Accept-Encoding")
+		}
+	default:
+		code, reason, msg := s.checkBody(r, rec)
+		if code != 0 {
+			s.deny(w, in, code, reason, msg)
+			return
+		}
+	}
+
+	stripClientAuth(r.Header)
+	r.Header.Set("Authorization", "Bearer "+s.master)
+	s.apiProxy.ServeHTTP(w, r)
+}
+
+func authReason(err error) string {
+	switch {
+	case errors.Is(err, apikey.ErrRevoked):
+		return "key_revoked"
+	case errors.Is(err, apikey.ErrExpired):
+		return "key_expired"
+	case errors.Is(err, apikey.ErrMalformed):
+		return "key_missing_or_malformed"
+	default:
+		return "key_invalid"
+	}
+}
+
+// filterModels trims GET /v1/models to the key's model scope.
+func (s *Server) filterModels(resp *http.Response) error {
+	sanitiseAPIResponse(resp.Header)
+	in := info(resp.Request)
+	if in.scope == nil || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	body, err := readLimited(resp.Body, 8<<20)
+	_ = resp.Body.Close()
+	if err != nil {
+		return err
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return fmt.Errorf("models list: %w", err)
+	}
+	var data []map[string]json.RawMessage
+	if err := json.Unmarshal(doc["data"], &data); err != nil {
+		return fmt.Errorf("models list: %w", err)
+	}
+	kept := data[:0]
+	for _, m := range data {
+		var id string
+		if json.Unmarshal(m["id"], &id) == nil && in.scope.AllowsModel(id) {
+			kept = append(kept, m)
+		}
+	}
+	if doc["data"], err = json.Marshal(kept); err != nil {
+		return err
+	}
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	resp.Body = ioNopCloser(out)
+	resp.ContentLength = int64(len(out))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(out)))
+	resp.Header.Del("Content-Encoding")
+	return nil
+}
+
+// sanitiseAPIResponse stops a web page from reading API responses even if
+// the gateway sends permissive CORS headers.
+func sanitiseAPIResponse(h http.Header) {
+	for k := range h {
+		if strings.HasPrefix(strings.ToLower(k), "access-control-") {
+			h.Del(k)
+		}
+	}
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+}
+
+// recorder captures status and size and passes Flush and Hijack through
+// for streaming and WebSockets.
+type recorder struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (r *recorder) WriteHeader(code int) {
+	if r.status == 0 {
+		r.status = code
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	n, err := r.ResponseWriter.Write(b)
+	r.bytes += int64(n)
+	return n, err
+}
+
+func (r *recorder) Flush() {
+	_ = http.NewResponseController(r.ResponseWriter).Flush()
+}
+
+func (r *recorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if r.status == 0 {
+		r.status = http.StatusSwitchingProtocols
+	}
+	return http.NewResponseController(r.ResponseWriter).Hijack()
+}
+
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

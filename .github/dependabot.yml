@@ -4,15 +4,45 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       go-deps:
         patterns: ["*"]
     commit-message:
       prefix: "deps"
+
+  # Pinned security scanners (govulncheck, gosec, gitleaks). Tool deps are
+  # recorded as indirect requires, so allow all dependency types here.
+  - package-ecosystem: gomod
+    directory: /tools
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    allow:
+      - dependency-type: all
+    groups:
+      scanners:
+        patterns: ["*"]
+    commit-message:
+      prefix: "tools"
+
+  - package-ecosystem: docker
+    directory: /tools/trivy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "tools"
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]

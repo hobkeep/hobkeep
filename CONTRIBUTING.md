@@ -33,8 +33,8 @@ Before pushing, run what CI runs:
 gofmt -l .
 go vet ./...
 go test -race ./...
-go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-go run github.com/securego/gosec/v2/cmd/gosec@latest ./...
+go tool -modfile=tools/go.mod govulncheck ./...
+go tool -modfile=tools/go.mod gosec ./...
 ```
 
 ## Pull requests
@@ -52,3 +52,13 @@ go run github.com/securego/gosec/v2/cmd/gosec@latest ./...
 
 By contributing you agree that your contributions are licensed under the
 Apache License 2.0, the licence of this project.
+
+## Maintainers: branch protection
+
+`.github/branch-protection.json` is the intended protection for `main`. GitHub
+only allows it on a private repo with a paid plan, so apply it when the repo
+goes public (or the org upgrades):
+
+```bash
+gh api -X PUT repos/hobkeep/hobkeep/branches/main/protection --input .github/branch-protection.json
+```

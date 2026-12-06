@@ -1,0 +1,6 @@
+{
+  "goos": "linux",
+  "goarch": "amd64",
+  "description": "Ryzen 5 9600X, RTX 5060 Ti 16GB, 32GB DDR5, 1TB NVMe + 4TB USB HDD; inside WSL2 on Windows 11 (default 50% memory limit)",
+  "source": "synthetic"
+}

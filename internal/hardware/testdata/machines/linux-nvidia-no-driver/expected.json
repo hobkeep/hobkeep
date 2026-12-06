@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "os": "linux",
+  "arch": "amd64",
+  "environment": "native",
+  "cpu": {
+    "model": "Intel(R) Core(TM) i5-12400",
+    "physical_cores": 1,
+    "logical_cores": 2,
+    "features": {
+      "avx2": true,
+      "avx512f": false,
+      "neon": false
+    }
+  },
+  "memory": {
+    "total_bytes": 16694685696,
+    "available_bytes": 12289024000
+  },
+  "gpus": [
+    {
+      "vendor": "nvidia",
+      "model": "NVIDIA GPU (device 0x2d04)",
+      "usable": false,
+      "reason": "NVIDIA driver not installed (nvidia-smi not found)"
+    }
+  ],
+  "disks": [
+    {
+      "mount": "/",
+      "filesystem": "ext4",
+      "total_bytes": 500000000000,
+      "free_bytes": 400000000000,
+      "kind": "unknown",
+      "external": false
+    }
+  ],
+  "warnings": [
+    "lsblk: failed to access sysfs directory: /sys/dev/block: Permission denied"
+  ]
+}

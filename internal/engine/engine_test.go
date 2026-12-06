@@ -15,6 +15,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/buildinfo"
 	"github.com/hobkeep/hobkeep/internal/client"
+	"github.com/hobkeep/hobkeep/internal/hardware"
 )
 
 var testInfo = buildinfo.Info{Version: "v0.0.0-test", GoVersion: "go-test", Platform: "test/test"}
@@ -142,5 +143,26 @@ func TestListenRefusesInsecureDir(t *testing.T) {
 	}
 	if _, err := Listen(filepath.Join(dir, "engine.sock")); err == nil {
 		t.Fatal("Listen accepted a group/world-readable directory")
+	}
+}
+
+func TestHandlerHardware(t *testing.T) {
+	src, err := hardware.FixtureSources(filepath.Join("..", "hardware", "testdata", "machines", "wsl2-ryzen9600x-rtx5060ti"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(testInfo)
+	s.hardware = src
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, api.PathHardware, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	var r hardware.Report
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Schema != hardware.SchemaVersion || len(r.GPUs) != 1 || r.GPUs[0].Model != "NVIDIA GeForce RTX 5060 Ti" {
+		t.Fatalf("unexpected report %+v", r)
 	}
 }

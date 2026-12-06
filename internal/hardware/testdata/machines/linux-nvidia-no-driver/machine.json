@@ -1,0 +1,6 @@
+{
+  "goos": "linux",
+  "goarch": "amd64",
+  "description": "Fresh Linux install with an NVIDIA card but no driver yet: GPU must show as present but unusable",
+  "source": "synthetic"
+}

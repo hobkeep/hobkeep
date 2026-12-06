@@ -1,0 +1,6 @@
+{
+  "goos": "windows",
+  "goarch": "amd64",
+  "description": "Ryzen 5 9600X, RTX 5060 Ti 16GB, 32GB DDR5, 1TB NVMe + 4TB USB HDD; native Windows 11, PowerShell 5.1 output with enum names and a single-object CPU",
+  "source": "synthetic"
+}

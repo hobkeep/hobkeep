@@ -1,0 +1,1 @@
+lsblk: failed to access sysfs directory: /sys/dev/block: Permission denied

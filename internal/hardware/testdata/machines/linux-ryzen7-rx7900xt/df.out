@@ -1,0 +1,8 @@
+Filesystem     Type      1-blocks          Used     Available Capacity Mounted on
+tmpfs          tmpfs   6731243520       2457600    6728785920       1% /run
+/dev/nvme0n1p2 ext4    1967925288960 412316860416 1455460368384     23% /
+tmpfs          tmpfs  33656225792             0   33656225792       0% /dev/shm
+/dev/nvme0n1p1 vfat      1124999168       6402048    1118597120       1% /boot/efi
+/dev/sda1      ext4    7937402744832 6602324148224  935055044608      88% /srv/data
+/dev/loop0     squashfs    77463552      77463552             0     100% /snap/core22/1663
+/dev/sdb1      exfat   1000186724352  123456789504  876729934848      13% /media/user/T7 Shield

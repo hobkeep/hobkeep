@@ -1,0 +1,6 @@
+{
+  "goos": "linux",
+  "goarch": "amd64",
+  "description": "Ubuntu 24.04, Ryzen 7 7700X, Radeon RX 7900 XT 20GB (unsupported in v0.1), 64GB, NVMe root + SATA HDD + USB SSD; old lsblk with string booleans",
+  "source": "synthetic"
+}

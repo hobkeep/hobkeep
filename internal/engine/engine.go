@@ -13,19 +13,25 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/buildinfo"
+	"github.com/hobkeep/hobkeep/internal/hardware"
 )
 
-const maxHeaderBytes = 16 << 10
+const (
+	maxHeaderBytes  = 16 << 10
+	hardwareTimeout = 25 * time.Second
+)
 
 // Server serves the local engine API.
 type Server struct {
 	info buildinfo.Info
 	http *http.Server
+	// hardware is the detection source; tests replace it with fixtures.
+	hardware hardware.Sources
 }
 
 // New returns an engine API server reporting the given build info.
 func New(info buildinfo.Info) *Server {
-	s := &Server{info: info}
+	s := &Server{info: info, hardware: hardware.DefaultSources()}
 	s.http = &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -45,6 +51,11 @@ func (s *Server) Handler() http.Handler {
 	}))
 	mux.HandleFunc(api.PathVersion, getOnly(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, api.VersionResponse{APIVersion: api.Version, Engine: s.info})
+	}))
+	mux.HandleFunc(api.PathHardware, getOnly(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), hardwareTimeout)
+		defer cancel()
+		writeJSON(w, http.StatusOK, hardware.Detect(ctx, s.hardware))
 	}))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, api.ErrorResponse{Error: "not found"})

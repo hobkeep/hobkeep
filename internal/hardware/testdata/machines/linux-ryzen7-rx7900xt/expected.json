@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "os": "linux",
+  "arch": "amd64",
+  "environment": "native",
+  "cpu": {
+    "model": "AMD Ryzen 7 7700X 8-Core Processor",
+    "physical_cores": 8,
+    "logical_cores": 16,
+    "features": {
+      "avx2": true,
+      "avx512f": true,
+      "neon": false
+    }
+  },
+  "memory": {
+    "total_bytes": 67309682688,
+    "available_bytes": 59812884480
+  },
+  "gpus": [
+    {
+      "vendor": "amd",
+      "model": "AMD GPU (device 0x744c)",
+      "memory_bytes": 21458059264,
+      "free_memory_bytes": 20921188352,
+      "usable": false,
+      "reason": "AMD GPUs are not supported yet; models will run on the CPU"
+    }
+  ],
+  "disks": [
+    {
+      "mount": "/",
+      "filesystem": "ext4",
+      "total_bytes": 1967925288960,
+      "free_bytes": 1455460368384,
+      "kind": "nvme",
+      "external": false,
+      "model": "Samsung SSD 990 PRO 2TB"
+    },
+    {
+      "mount": "/srv/data",
+      "filesystem": "ext4",
+      "total_bytes": 7937402744832,
+      "free_bytes": 935055044608,
+      "kind": "hdd",
+      "external": false,
+      "model": "ST8000DM004-2U9188"
+    },
+    {
+      "mount": "/media/user/T7 Shield",
+      "filesystem": "exfat",
+      "total_bytes": 1000186724352,
+      "free_bytes": 876729934848,
+      "kind": "ssd",
+      "external": true,
+      "model": "Portable SSD T7"
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "os": "linux",
+  "arch": "amd64",
+  "environment": "wsl2",
+  "cpu": {
+    "model": "AMD Ryzen 5 9600X 6-Core Processor",
+    "physical_cores": 6,
+    "logical_cores": 12,
+    "features": {
+      "avx2": true,
+      "avx512f": true,
+      "neon": false
+    }
+  },
+  "memory": {
+    "total_bytes": 16694685696,
+    "available_bytes": 15655034880,
+    "host_total_bytes": 33385795584
+  },
+  "gpus": [
+    {
+      "vendor": "nvidia",
+      "model": "NVIDIA GeForce RTX 5060 Ti",
+      "memory_bytes": 17103323136,
+      "free_memory_bytes": 15877537792,
+      "driver": "581.57",
+      "cuda_version": "13.0",
+      "compute_capability": "12.0",
+      "usable": true
+    }
+  ],
+  "disks": [
+    {
+      "mount": "/",
+      "filesystem": "ext4",
+      "total_bytes": 1081101176832,
+      "free_bytes": 1016442363904,
+      "kind": "unknown",
+      "external": false,
+      "note": "WSL2 virtual disk (ext4.vhdx stored on a Windows drive)"
+    },
+    {
+      "mount": "/mnt/c",
+      "label": "C:",
+      "filesystem": "9p",
+      "total_bytes": 999498977280,
+      "free_bytes": 597773840384,
+      "kind": "nvme",
+      "external": false,
+      "model": "NVMe 1TB SSD (synthetic)",
+      "note": "Windows drive seen through WSL2's 9P bridge: slow for loading models"
+    },
+    {
+      "mount": "/mnt/d",
+      "label": "D: Storage",
+      "filesystem": "9p",
+      "total_bytes": 4000768323584,
+      "free_bytes": 2790415273984,
+      "kind": "hdd",
+      "external": true,
+      "model": "USB 4TB HDD (synthetic)",
+      "note": "Windows drive seen through WSL2's 9P bridge: slow for loading models"
+    }
+  ],
+  "notes": [
+    "Running inside WSL2: memory is the WSL VM's limit (set memory= in %UserProfile%\\.wslconfig), which is what models in WSL can use."
+  ]
+}

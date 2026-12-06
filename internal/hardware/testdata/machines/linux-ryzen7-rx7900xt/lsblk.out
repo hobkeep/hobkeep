@@ -1,0 +1,21 @@
+{
+   "blockdevices": [
+      {"name":"nvme0n1", "pkname":null, "type":"disk", "rota":"0", "tran":"nvme", "rm":"0", "size":"2000398934016", "mountpoint":null, "model":"Samsung SSD 990 PRO 2TB",
+         "children": [
+            {"name":"nvme0n1p1", "pkname":"nvme0n1", "type":"part", "rota":"0", "tran":"nvme", "rm":"0", "size":"1127219200", "mountpoint":"/boot/efi", "model":null},
+            {"name":"nvme0n1p2", "pkname":"nvme0n1", "type":"part", "rota":"0", "tran":"nvme", "rm":"0", "size":"1999268691968", "mountpoint":"/", "model":null}
+         ]
+      },
+      {"name":"sda", "pkname":null, "type":"disk", "rota":"1", "tran":"sata", "rm":"0", "size":"8001563222016", "mountpoint":null, "model":"ST8000DM004-2U9188",
+         "children": [
+            {"name":"sda1", "pkname":"sda", "type":"part", "rota":"1", "tran":"sata", "rm":"0", "size":"8001561821184", "mountpoint":"/srv/data", "model":null}
+         ]
+      },
+      {"name":"sdb", "pkname":null, "type":"disk", "rota":"0", "tran":"usb", "rm":"1", "size":"1000204886016", "mountpoint":null, "model":"Portable SSD T7",
+         "children": [
+            {"name":"sdb1", "pkname":"sdb", "type":"part", "rota":"0", "tran":"usb", "rm":"1", "size":"1000203837440", "mountpoint":"/media/user/T7 Shield", "model":null}
+         ]
+      },
+      {"name":"loop0", "pkname":null, "type":"loop", "rota":"0", "tran":null, "rm":"0", "size":"77393920", "mountpoint":"/snap/core22/1663", "model":null}
+   ]
+}

@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "os": "darwin",
+  "arch": "arm64",
+  "environment": "native",
+  "cpu": {
+    "model": "Apple M4",
+    "physical_cores": 10,
+    "logical_cores": 10,
+    "performance_cores": 4,
+    "features": {
+      "avx2": false,
+      "avx512f": false,
+      "neon": true
+    }
+  },
+  "memory": {
+    "total_bytes": 17179869184,
+    "available_bytes": 6085591040
+  },
+  "gpus": [
+    {
+      "vendor": "apple",
+      "model": "Apple M4",
+      "unified_memory": true,
+      "cores": 10,
+      "metal": "metal4",
+      "usable": true
+    }
+  ],
+  "disks": [
+    {
+      "mount": "/System/Volumes/Data",
+      "label": "Data",
+      "filesystem": "APFS",
+      "total_bytes": 245107195904,
+      "free_bytes": 19659112448,
+      "kind": "nvme",
+      "external": false,
+      "model": "APPLE SSD AP0256Z"
+    }
+  ]
+}

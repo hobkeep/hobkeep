@@ -1,0 +1,7 @@
+{
+   "blockdevices": [
+      {"name":"sda", "pkname":null, "type":"disk", "rota":true, "tran":null, "rm":false, "size":402567168, "mountpoint":null, "model":"Virtual Disk"},
+      {"name":"sdb", "pkname":null, "type":"disk", "rota":true, "tran":null, "rm":false, "size":4294967296, "mountpoint":"[SWAP]", "model":"Virtual Disk"},
+      {"name":"sdc", "pkname":null, "type":"disk", "rota":true, "tran":null, "rm":false, "size":1099511627776, "mountpoint":"/mnt/wslg/distro", "model":"Virtual Disk"}
+   ]
+}

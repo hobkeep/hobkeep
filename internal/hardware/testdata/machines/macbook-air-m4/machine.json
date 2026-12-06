@@ -1,0 +1,6 @@
+{
+  "goos": "darwin",
+  "goarch": "arm64",
+  "description": "MacBook Air, Apple M4 (10-core CPU/GPU), 16 GB, 256 GB SSD at 92% full",
+  "source": "captured"
+}

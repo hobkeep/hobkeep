@@ -1,0 +1,9 @@
+Filesystem     Type     1-blocks          Used     Available Capacity Mounted on
+none           overlay  8277651456             0    8277651456       0% /usr/lib/modules/6.6.87.2-microsoft-standard-WSL2
+/dev/sdc       ext4     1081101176832  9662386176 1016442363904       1% /
+none           tmpfs    8277651456          8192    8277643264       1% /mnt/wsl
+drivers        9p       999498977280  401725136896  597773840384      41% /usr/lib/wsl/drivers
+/dev/sdc       ext4     1081101176832  9662386176 1016442363904       1% /mnt/wslg/distro
+none           tmpfs    8277651456             0    8277651456       0% /run
+C:\            9p       999498977280  401725136896  597773840384      41% /mnt/c
+D:\            9p       4000768323584 1210353049600 2790415273984      31% /mnt/d

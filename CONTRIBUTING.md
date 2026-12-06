@@ -43,8 +43,8 @@ go tool -modfile=tools/go.mod gosec ./...
   fixtures captured from real command output.
 - New network listeners, egress paths, privileges, or dependencies need a line
   in the PR description explaining why, and what the security impact is.
-- Do not silence a `gosec` finding without a `//nolint:gosec // reason` comment
-  that says why it is safe.
+- Do not silence a `gosec` finding without a `// #nosec G<rule> -- reason`
+  comment that says why it is safe.
 - Pin any new GitHub Action by full commit SHA with the version in a comment.
 - Commits should be signed (`git commit -S`).
 

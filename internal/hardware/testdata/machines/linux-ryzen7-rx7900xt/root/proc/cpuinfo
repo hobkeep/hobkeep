@@ -1,0 +1,127 @@
+processor	: 0
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 0
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 1
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 1
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 2
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 2
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 3
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 3
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 4
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 4
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 5
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 5
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 6
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 6
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 7
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 7
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 8
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 0
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 9
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 1
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 10
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 2
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 11
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 3
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 12
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 4
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 13
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 5
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 14
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 6
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl
+
+processor	: 15
+vendor_id	: AuthenticAMD
+model name	: AMD Ryzen 7 7700X 8-Core Processor
+physical id	: 0
+core id		: 7
+cpu cores	: 8
+flags		: fpu sse sse2 avx avx2 fma avx512f avx512bw avx512vl

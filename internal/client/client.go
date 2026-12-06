@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/api"
+	"github.com/hobkeep/hobkeep/internal/hardware"
 )
 
 // baseURL is a placeholder host: every request is dialed to the Unix socket.
@@ -35,7 +36,7 @@ func New(socketPath string) *Client {
 		IdleConnTimeout:    30 * time.Second,
 		DisableCompression: true,
 	}
-	return &Client{http: &http.Client{Transport: tr, Timeout: 10 * time.Second}}
+	return &Client{http: &http.Client{Transport: tr, Timeout: 30 * time.Second}}
 }
 
 // Version returns the engine's version information.
@@ -43,6 +44,13 @@ func (c *Client) Version(ctx context.Context) (api.VersionResponse, error) {
 	var v api.VersionResponse
 	err := c.get(ctx, api.PathVersion, &v)
 	return v, err
+}
+
+// Hardware returns the engine's view of the machine's hardware.
+func (c *Client) Hardware(ctx context.Context) (hardware.Report, error) {
+	var r hardware.Report
+	err := c.get(ctx, api.PathHardware, &r)
+	return r, err
 }
 
 // Health reports whether the engine is up.

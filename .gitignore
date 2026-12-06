@@ -4,7 +4,7 @@
 /hobkeep
 /hobkeep.exe
 *.test
-*.out
+/*.out
 coverage.*
 
 # Local secrets and state: never commit

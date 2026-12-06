@@ -1,0 +1,11 @@
+processor	: 0
+model name	: Intel(R) Core(TM) i5-12400
+physical id	: 0
+core id		: 0
+flags		: sse avx avx2
+
+processor	: 1
+model name	: Intel(R) Core(TM) i5-12400
+physical id	: 0
+core id		: 0
+flags		: sse avx avx2

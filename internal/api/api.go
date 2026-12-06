@@ -11,8 +11,9 @@ const Version = "v1"
 
 // Endpoint paths.
 const (
-	PathHealth  = "/" + Version + "/health"
-	PathVersion = "/" + Version + "/version"
+	PathHealth   = "/" + Version + "/health"
+	PathVersion  = "/" + Version + "/version"
+	PathHardware = "/" + Version + "/hardware"
 )
 
 // VersionResponse is returned by GET /v1/version.

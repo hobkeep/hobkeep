@@ -1,0 +1,7 @@
+hw.memsize: 17179869184
+hw.physicalcpu: 10
+hw.logicalcpu: 10
+hw.perflevel0.physicalcpu: 4
+machdep.cpu.brand_string: Apple M4
+hw.optional.arm64: 1
+hw.optional.neon: 1

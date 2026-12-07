@@ -15,6 +15,9 @@
         "context": "egress test (real Docker)"
       },
       {
+        "context": "stack test (real Docker)"
+      },
+      {
         "context": "govulncheck"
       },
       {

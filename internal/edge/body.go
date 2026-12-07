@@ -12,11 +12,12 @@ import (
 	"github.com/hobkeep/hobkeep/internal/apikey"
 )
 
-// gatewayControlFields are request-body fields that make LiteLLM (the v0.1
-// gateway) call a model other than "model", or reach somewhere other than
+// gatewayControlFields are request-body fields that make an OpenAI-compatible
+// gateway such as LiteLLM call a model other than "model", or reach somewhere other than
 // the configured runtime: fallback lists, client-supplied endpoints and
 // credentials, per-request model lists. Any of them would let a scoped key
-// escape its scope, so the edge refuses them. Our own gateway (v0.4) will
+// escape its scope, so the edge refuses them. v0.1 has no gateway (the edge
+// talks to llama-swap), so this is defence in depth. Our own gateway (v0.4) will
 // replace this denylist with an allowlist it controls end to end.
 var gatewayControlFields = []string{
 	"fallbacks", "context_window_fallbacks", "content_policy_fallbacks", "disable_fallbacks",

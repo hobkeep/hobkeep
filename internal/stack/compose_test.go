@@ -1,0 +1,203 @@
+package stack
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hobkeep/hobkeep/internal/home"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+func testParams(t *testing.T) Params {
+	t.Helper()
+	lock, err := LoadLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Params{
+		Layout:       home.At("/home/user/.local/share/hobkeep"),
+		Lock:         lock,
+		RuntimeImage: "hobkeep-runtime:0123456789ab",
+		User:         "1000:1000",
+		Subnet:       DefaultSubnet,
+		Port:         7000,
+		Models:       []Model{{Name: "smollm2-135m", File: "smollm2-135m.gguf", Context: 2048}},
+		AdminEmail:   "admin@hobkeep.localhost",
+	}
+}
+
+// linuxPaths skips tests that compare host paths. The stack only runs where
+// Docker does: on Linux, and on Windows inside the hobkeep WSL distro, so
+// the generator always sees Linux paths.
+func linuxPaths(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Compose host paths are Linux paths; on Windows the stack is generated inside WSL")
+	}
+}
+
+func TestGolden(t *testing.T) {
+	linuxPaths(t)
+	for _, tc := range []struct {
+		name      string
+		bootstrap bool
+	}{{"steady", false}, {"bootstrap", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := testParams(t)
+			p.Bootstrap = tc.bootstrap
+			f, err := Generate(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, got := range map[string][]byte{"compose.json": f.Compose, "llama-swap.json": f.Runtime, "dns.json": f.DNS, "edge.json": f.Edge} {
+				path := filepath.Join("testdata", "golden", tc.name, name)
+				if *update {
+					_ = os.MkdirAll(filepath.Dir(path), 0o755)
+					if err := os.WriteFile(path, got, 0o644); err != nil { // #nosec G306 -- test fixture
+						t.Fatal(err)
+					}
+					continue
+				}
+				want, err := os.ReadFile(path) // #nosec G304 -- test fixture
+				if err != nil {
+					t.Fatalf("%v (run with -update)", err)
+				}
+				if !bytes.Equal(got, want) {
+					t.Errorf("%s differs from %s (run with -update and review the diff)", name, path)
+				}
+			}
+		})
+	}
+}
+
+// TestBaseline enforces the container baseline on the generated file, so
+// no future change to the generator can quietly weaken it.
+func TestBaseline(t *testing.T) {
+	linuxPaths(t)
+	for _, bootstrap := range []bool{false, true} {
+		p := testParams(t)
+		p.Bootstrap = bootstrap
+		f, err := Generate(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c struct {
+			Services map[string]map[string]any `json:"services"`
+			Networks map[string]map[string]any `json:"networks"`
+		}
+		if err := json.Unmarshal(f.Compose, &c); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := c.Services[ServiceEdge]; ok == bootstrap {
+			t.Fatalf("bootstrap=%v: edge present=%v", bootstrap, ok)
+		}
+		if c.Networks[NetCore]["internal"] != true {
+			t.Fatal("core network is not internal")
+		}
+		for name, s := range c.Services {
+			fail := func(msg string, args ...any) { t.Errorf("%s: "+msg, append([]any{name}, args...)...) }
+			if s["user"] != p.User {
+				fail("user %v", s["user"])
+			}
+			if s["read_only"] != true {
+				fail("root filesystem is writable")
+			}
+			if caps, _ := s["cap_drop"].([]any); len(caps) != 1 || caps[0] != "ALL" {
+				fail("cap_drop %v", s["cap_drop"])
+			}
+			if _, ok := s["cap_add"]; ok {
+				fail("cap_add present")
+			}
+			if so, _ := s["security_opt"].([]any); !slices.Contains(so, any("no-new-privileges:true")) {
+				fail("no-new-privileges missing")
+			}
+			for _, k := range []string{"privileged", "network_mode", "pid", "ipc", "devices", "userns_mode"} {
+				if _, ok := s[k]; ok {
+					fail("%s set", k)
+				}
+			}
+			img, _ := s["image"].(string)
+			if img != p.RuntimeImage && !strings.Contains(img, "@sha256:") {
+				fail("image %q is not pinned by digest", img)
+			}
+			if ports, ok := s["ports"].([]any); ok {
+				if name != ServiceEdge || len(ports) != 1 || !strings.HasPrefix(ports[0].(string), "127.0.0.1:") {
+					fail("ports %v", ports)
+				}
+			}
+			vols, _ := s["volumes"].([]any)
+			for _, v := range vols {
+				src := strings.SplitN(v.(string), ":", 2)[0]
+				if strings.Contains(src, "docker.sock") || !strings.HasPrefix(src, p.Layout.Root+"/") {
+					fail("mount outside the hobkeep directory: %s", v)
+				}
+				if strings.HasSuffix(src, "/models") && !strings.HasSuffix(v.(string), ":ro") {
+					fail("models mounted writable")
+				}
+			}
+			if name != ServiceDNS {
+				if dns, _ := s["dns"].([]any); len(dns) != 1 || dns[0] != "10.213.0.53" {
+					fail("not using hobkeep-dns: %v", s["dns"])
+				}
+			}
+		}
+	}
+}
+
+func TestGenerateRejects(t *testing.T) {
+	for name, mut := range map[string]func(*Params){
+		"subnet /16":    func(p *Params) { p.Subnet = netip.MustParsePrefix("10.213.0.0/16") },
+		"ipv6 subnet":   func(p *Params) { p.Subnet = netip.MustParsePrefix("fd00::/120") },
+		"low port":      func(p *Params) { p.Port = 80 },
+		"root user str": func(p *Params) { p.User = "root" },
+		"model path":    func(p *Params) { p.Models = []Model{{Name: "x", File: "../etc/passwd.gguf", Context: 2048}} },
+		"model flag":    func(p *Params) { p.Models = []Model{{Name: "x", File: "a.gguf --rpc evil", Context: 2048}} },
+		"dup model":     func(p *Params) { p.Models = append(p.Models, p.Models[0]) },
+	} {
+		p := testParams(t)
+		mut(&p)
+		if _, err := Generate(p); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestLockPinned(t *testing.T) {
+	l, err := LoadLock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, im := range l.Images {
+		if _, err := time.Parse("2006-01-02", im.Created); err != nil {
+			t.Errorf("%s: created %q", name, im.Created)
+		}
+		if !strings.Contains(im.Ref, "@sha256:") {
+			t.Errorf("%s not pinned", name)
+		}
+	}
+}
+
+func TestScanModels(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"b-model.gguf", "a.gguf", "notes.txt", "bad name.gguf", ".hidden.gguf"} {
+		_ = os.WriteFile(filepath.Join(dir, n), nil, 0o600)
+	}
+	_ = os.Symlink("/etc/passwd", filepath.Join(dir, "link.gguf"))
+	ms, err := ScanModels(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms) != 2 || ms[0].Name != "a" || ms[1].Name != "b-model" {
+		t.Fatalf("%+v", ms)
+	}
+}

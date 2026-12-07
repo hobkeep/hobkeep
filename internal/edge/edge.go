@@ -323,6 +323,10 @@ func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request, in *reqInfo)
 		return
 	}
 	stripClientAuth(r.Header)
+	if s.master != "" {
+		// The runtime checks the same upstream key on every route.
+		r.Header.Set("Authorization", "Bearer "+s.master)
+	}
 	s.adminProxy.ServeHTTP(w, r)
 }
 

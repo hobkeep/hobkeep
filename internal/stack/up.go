@@ -1,0 +1,449 @@
+package stack
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/edge"
+	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/install"
+	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/secrets"
+)
+
+// Docker runs docker commands. *dockercli.Client implements it.
+type Docker interface {
+	Run(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error)
+}
+
+// DefaultSubnet is hobkeep_core's default address range.
+var DefaultSubnet = netip.MustParsePrefix("10.213.0.0/24")
+
+// Options for Up.
+type Options struct {
+	Root       string // hobkeep directory
+	Port       int
+	Subnet     netip.Prefix
+	AdminEmail string
+	Docker     Docker
+	// Executable is the linux hobkeep binary baked into the runtime image
+	// (normally os.Executable()).
+	Executable string
+	Out        io.Writer
+	// HealthTimeout bounds each wait for a service; zero means 5 minutes.
+	HealthTimeout time.Duration
+}
+
+// UpResult reports what Up did.
+type UpResult struct {
+	Bootstrapped  bool
+	AdminEmail    string
+	AdminPassword string // set only on the first start; shown once
+	ChatURL       string
+	APIURL        string
+	Models        []string
+}
+
+// Up prepares the hobkeep directory, secrets, keys and config, and starts
+// the stack. It is idempotent: running it again regenerates config and lets
+// Compose converge.
+func Up(ctx context.Context, o Options) (*UpResult, error) {
+	if runtime.GOOS != "linux" {
+		return nil, errors.New("hobkeep up runs on Linux in v0.1 (on Windows it runs inside the hobkeep WSL distro, coming in a later release)")
+	}
+	if o.Port == 0 {
+		o.Port = edge.DefaultPort
+	}
+	if !o.Subnet.IsValid() {
+		o.Subnet = DefaultSubnet
+	}
+	if o.AdminEmail == "" {
+		o.AdminEmail = "admin@hobkeep.localhost"
+	}
+	if o.HealthTimeout == 0 {
+		o.HealthTimeout = 5 * time.Minute
+	}
+	out := o.Out
+	if out == nil {
+		out = io.Discard
+	}
+	lock, err := LoadLock()
+	if err != nil {
+		return nil, err
+	}
+	d := o.Docker
+	if _, err := d.Run(ctx, time.Minute, "compose", "version", "--short"); err != nil {
+		return nil, fmt.Errorf("docker compose plugin not available: %w", err)
+	}
+	user, rootless, err := containerUser(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if !rootless {
+		fmt.Fprintln(out, "warning: Docker is running rootful; hobkeep's default is rootless Docker. Containers still run as your user with no capabilities.")
+	}
+
+	l, m, err := install.PrepareHome(o.Root)
+	if err != nil {
+		return nil, err
+	}
+	defer m.Close()
+	for _, dir := range []string{l.EdgeDir(), l.EgressLogs(), filepath.Join(l.State, "open-webui")} {
+		if err := ensureDir(m, dir); err != nil {
+			return nil, err
+		}
+	}
+
+	st, err := secrets.Open(l)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := st.Ensure(m, secrets.Stack...); err != nil {
+		return nil, err
+	}
+	webuiKey, err := ensureWebUIKey(m, l, st)
+	if err != nil {
+		return nil, err
+	}
+	upstream, err := st.Read(secrets.UpstreamKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeSecretFile(m, filepath.Join(l.Secrets, "runtime.env"), "HOBKEEP_UPSTREAM_KEY="+upstream+"\n"); err != nil {
+		return nil, err
+	}
+
+	image, err := buildRuntimeImage(ctx, d, m, o.Executable)
+	if err != nil {
+		return nil, err
+	}
+	models, err := ScanModels(l.Models)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &UpResult{
+		AdminEmail: o.AdminEmail,
+		ChatURL:    fmt.Sprintf("http://%s.%s:%d", edge.SubChat, edge.DefaultDomain, o.Port),
+		APIURL:     fmt.Sprintf("http://%s.%s:%d/v1", edge.SubAPI, edge.DefaultDomain, o.Port),
+	}
+	for _, mo := range models {
+		res.Models = append(res.Models, mo.Name)
+	}
+	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, AdminEmail: o.AdminEmail}
+
+	secretKey, err := st.Read(secrets.WebUISecretKey)
+	if err != nil {
+		return nil, err
+	}
+	webuiEnv := "WEBUI_SECRET_KEY=" + secretKey + "\nOPENAI_API_KEY=" + webuiKey + "\n"
+
+	// First start: create the Open WebUI admin from env with no published
+	// port, then restart without the password in the environment.
+	if _, err := os.Stat(filepath.Join(l.State, "open-webui", "webui.db")); errors.Is(err, fs.ErrNotExist) {
+		pass, err := st.Read(secrets.WebUIAdminPass)
+		if err != nil {
+			return nil, err
+		}
+		p.Bootstrap = true
+		if err := writeSecretFile(m, filepath.Join(l.Secrets, "webui.env"), webuiEnv+"WEBUI_ADMIN_PASSWORD="+pass+"\n"); err != nil {
+			return nil, err
+		}
+		fmt.Fprintln(out, "Creating the Open WebUI admin account (no port is published yet)...")
+		if err := apply(ctx, d, m, l, p); err != nil {
+			return nil, err
+		}
+		if err := waitWebUI(ctx, d, o.HealthTimeout); err != nil {
+			return nil, err
+		}
+		res.Bootstrapped, res.AdminPassword = true, pass
+		p.Bootstrap = false
+	}
+	if err := writeSecretFile(m, filepath.Join(l.Secrets, "webui.env"), webuiEnv); err != nil {
+		return nil, err
+	}
+	fmt.Fprintln(out, "Starting the stack...")
+	if err := apply(ctx, d, m, l, p); err != nil {
+		return nil, err
+	}
+	if err := waitWebUI(ctx, d, o.HealthTimeout); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// containerUser picks the user containers run as; see Params.User.
+func containerUser(ctx context.Context, d Docker) (string, bool, error) {
+	b, err := d.Run(ctx, time.Minute, "info", "--format", "{{json .SecurityOptions}}")
+	if err != nil {
+		return "", false, err
+	}
+	var opts []string
+	_ = json.Unmarshal(bytes.TrimSpace(b), &opts)
+	for _, s := range opts {
+		if strings.Contains(s, "rootless") {
+			return "0:0", true, nil
+		}
+	}
+	uid, gid := os.Getuid(), os.Getgid()
+	if uid == 0 {
+		return "", false, errors.New("refusing to run the stack as root with rootful Docker; run hobkeep as your own user")
+	}
+	return fmt.Sprintf("%d:%d", uid, gid), false, nil
+}
+
+func ensureDir(m *manifest.Manifest, dir string) error {
+	if m.Has(manifest.KindDir, dir) {
+		return home.CheckPrivate(dir)
+	}
+	return m.Record(manifest.KindDir, dir, map[string]string{manifest.AttrClass: manifest.ClassData}, func() error {
+		if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+		return home.CheckPrivate(dir)
+	})
+}
+
+// writeSecretFile replaces a secret-bearing file atomically with mode 0600.
+func writeSecretFile(m *manifest.Manifest, path, content string) error {
+	write := func() error {
+		tmp := path + ".tmp"
+		_ = os.Remove(tmp)
+		f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- fixed names inside the secrets dir
+		if err != nil {
+			return err
+		}
+		if _, err := f.WriteString(content); err != nil {
+			_ = f.Close()
+			return err
+		}
+		if err := f.Sync(); err != nil {
+			_ = f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		return os.Rename(tmp, path)
+	}
+	if m.Has(manifest.KindSecret, path) {
+		return write()
+	}
+	return m.Record(manifest.KindSecret, path, nil, write)
+}
+
+// ensureWebUIKey creates Open WebUI's per-app key on first run.
+func ensureWebUIKey(m *manifest.Manifest, l home.Layout, st *secrets.Store) (string, error) {
+	if v, err := st.Read(secrets.WebUIAPIKey); err == nil {
+		if _, perr := apikey.Parse(v); perr == nil {
+			return v, nil
+		}
+	}
+	store := apikey.NewStore(l.EdgeKeys())
+	if recs, err := store.List(); err == nil {
+		for _, r := range recs {
+			if r.Label == "open-webui" && r.Active(time.Now()) {
+				if _, err := store.Revoke(r.ID); err != nil {
+					return "", err
+				}
+			}
+		}
+	}
+	tok, _, err := store.Create(apikey.CreateOptions{Label: "open-webui", RatePerMin: 600})
+	if err != nil {
+		return "", err
+	}
+	path, _ := st.Path(secrets.WebUIAPIKey)
+	if err := writeSecretFile(m, path, tok.String()+"\n"); err != nil {
+		return "", err
+	}
+	return tok.String(), nil
+}
+
+// buildRuntimeImage packages the hobkeep binary as the image hobkeep-edge
+// and hobkeep-dns run. The tag is the binary's hash, so an unchanged
+// binary is not rebuilt.
+func buildRuntimeImage(ctx context.Context, d Docker, m *manifest.Manifest, exe string) (string, error) {
+	b, err := os.ReadFile(exe) // #nosec G304 -- our own executable
+	if err != nil {
+		return "", fmt.Errorf("reading the hobkeep binary: %w", err)
+	}
+	sum := sha256.Sum256(b)
+	tag := "hobkeep-runtime:" + hex.EncodeToString(sum[:6])
+	if _, err := d.Run(ctx, time.Minute, "image", "inspect", "--format", "{{.Id}}", "--", tag); err == nil {
+		return tag, nil
+	}
+	dir, err := os.MkdirTemp("", "hobkeep-image-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	if err := os.WriteFile(filepath.Join(dir, "hobkeep"), b, 0o755); err != nil { // #nosec G306 G703 -- fixed name in a private temp dir
+		return "", err
+	}
+	df := "FROM scratch\nCOPY hobkeep /hobkeep\nUSER 65532:65532\nENTRYPOINT [\"/hobkeep\"]\n"
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(df), 0o600); err != nil {
+		return "", err
+	}
+	err = m.Record(manifest.KindImage, tag, nil, func() error {
+		_, err := d.Run(ctx, 5*time.Minute, "build", "--quiet", "--label", LabelManaged+"=true", "--tag", tag, dir)
+		return err
+	})
+	return tag, err
+}
+
+// apply writes the generated files and runs docker compose up.
+func apply(ctx context.Context, d Docker, m *manifest.Manifest, l home.Layout, p Params) error {
+	files, err := Generate(p)
+	if err != nil {
+		return err
+	}
+	for name, b := range map[string][]byte{"compose.json": files.Compose, "llama-swap.json": files.Runtime, "dns.json": files.DNS, "edge.json": files.Edge} {
+		path := filepath.Join(l.Config, name)
+		if !m.Has(manifest.KindFile, path) {
+			if err := m.Record(manifest.KindFile, path, map[string]string{manifest.AttrClass: manifest.ClassData}, func() error { return nil }); err != nil {
+				return err
+			}
+		}
+		if err := os.WriteFile(path, b, 0o600); err != nil { // #nosec G306 -- read by containers running as the same user
+			return err
+		}
+	}
+	// Record what Compose will create before it creates it, so an
+	// interrupted start is still fully reversible.
+	var seqs []int
+	for _, obj := range []struct {
+		kind manifest.Kind
+		id   string
+	}{
+		{manifest.KindNetwork, NetCore}, {manifest.KindNetwork, NetIngress},
+		{manifest.KindContainer, ServiceDNS}, {manifest.KindContainer, ServiceRuntime},
+		{manifest.KindContainer, ServiceWebUI}, {manifest.KindContainer, ServiceEdge},
+	} {
+		if obj.id == ServiceEdge && p.Bootstrap {
+			continue
+		}
+		if m.Has(obj.kind, obj.id) {
+			continue
+		}
+		seq, err := m.Begin(obj.kind, obj.id, nil)
+		if err != nil {
+			return err
+		}
+		seqs = append(seqs, seq)
+	}
+	args := []string{"compose", "--project-name", Project, "--file", filepath.Join(l.Config, "compose.json"), "up", "--detach", "--remove-orphans", "--pull", "missing"}
+	if _, err := d.Run(ctx, 15*time.Minute, args...); err != nil {
+		return err
+	}
+	for _, s := range seqs {
+		if err := m.Done(s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// waitWebUI waits for Open WebUI to answer its health endpoint from inside
+// its own container (nothing is published during bootstrap).
+func waitWebUI(ctx context.Context, d Docker, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		_, err := d.Run(ctx, 30*time.Second, "exec", ServiceWebUI, "curl", "-sf", "-o", "/dev/null", fmt.Sprintf("http://127.0.0.1:%d/health", webuiPort))
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("open-webui did not become healthy within %v: %w", timeout, err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+// ScanModels lists *.gguf files in dir as models named after the file.
+func ScanModels(dir string) ([]Model, error) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Model
+	for _, e := range ents {
+		if !e.Type().IsRegular() || !modelFileRE.MatchString(e.Name()) {
+			continue
+		}
+		name := strings.TrimSuffix(e.Name(), ".gguf")
+		if !modelNameRE.MatchString(name) {
+			continue
+		}
+		out = append(out, Model{Name: name, File: e.Name(), Context: 4096})
+	}
+	slices.SortFunc(out, func(a, b Model) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// Down stops and removes the stack's containers and networks. Config,
+// secrets, data and models stay.
+func Down(ctx context.Context, d Docker, root string) error {
+	l := home.At(root)
+	compose := filepath.Join(l.Config, "compose.json")
+	if _, err := os.Stat(compose); err != nil {
+		return fmt.Errorf("no stack config at %s; nothing to stop", compose)
+	}
+	_, err := d.Run(ctx, 5*time.Minute, "compose", "--project-name", Project, "--file", compose, "down")
+	return err
+}
+
+// ServiceStatus is one row of `hobkeep status`.
+type ServiceStatus struct {
+	Service string `json:"service"`
+	State   string `json:"state"`
+	Health  string `json:"health,omitempty"`
+	Image   string `json:"image"`
+	Ports   string `json:"ports,omitempty"`
+}
+
+// Status lists the stack's containers.
+func Status(ctx context.Context, d Docker) ([]ServiceStatus, error) {
+	b, err := d.Run(ctx, time.Minute, "ps", "--all", "--filter", "label="+LabelManaged+"=true", "--format", "{{json .}}")
+	if err != nil {
+		return nil, err
+	}
+	var out []ServiceStatus
+	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		var row struct {
+			Names, State, Status, Image, Ports string
+		}
+		if err := json.Unmarshal(line, &row); err != nil {
+			return nil, err
+		}
+		s := ServiceStatus{Service: row.Names, State: row.State, Image: row.Image, Ports: row.Ports}
+		if i := strings.Index(row.Status, "("); i >= 0 {
+			s.Health = strings.Trim(row.Status[i:], "()")
+		}
+		out = append(out, s)
+	}
+	slices.SortFunc(out, func(a, b ServiceStatus) int { return strings.Compare(a.Service, b.Service) })
+	return out, nil
+}

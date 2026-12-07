@@ -488,8 +488,8 @@ func TestAdmin(t *testing.T) {
 		t.Fatalf("admin: %d", w.Code)
 	}
 	r, _, _ := f.admin.got()
-	if r.Header.Get("Authorization") != "" {
-		t.Fatal("admin token forwarded upstream")
+	if got := r.Header.Get("Authorization"); got != "Bearer "+f.master {
+		t.Fatalf("admin upstream auth = %q; the admin token must be swapped for the upstream key", got)
 	}
 
 	f.do(req{host: "evil.example", path: "/"})

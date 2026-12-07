@@ -4,22 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/hobkeep/hobkeep/internal/dockercli"
 	"github.com/hobkeep/hobkeep/internal/manifest"
 )
-
-// dockerPaths are the only places the docker CLI is run from: never $PATH.
-var dockerPaths = []string{
-	"/usr/bin/docker", "/usr/local/bin/docker", "/opt/homebrew/bin/docker",
-	`C:\Program Files\Docker\Docker\resources\bin\docker.exe`,
-}
 
 // dockerObjectID accepts container/volume/network names, IDs and image
 // references. Anything else from the manifest is refused before it reaches
@@ -28,65 +20,24 @@ var dockerObjectID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:@/+-]{0,254}$`
 
 // DockerCLI runs the docker command-line client.
 type DockerCLI struct {
-	path string
+	c *dockercli.Client
 }
 
 // FindDocker returns a DockerCLI if docker is installed and the daemon
 // answers, or an error saying which.
 func FindDocker(ctx context.Context) (*DockerCLI, error) {
-	for _, p := range dockerPaths {
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
-			d := &DockerCLI{path: p}
-			if _, err := d.run(ctx, "version", "--format", "{{.Server.Version}}"); err != nil {
-				return nil, fmt.Errorf("docker daemon not reachable: %w", err)
-			}
-			return d, nil
-		}
+	c, err := dockercli.Find(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return nil, errors.New("docker CLI not found")
+	return &DockerCLI{c: c}, nil
 }
 
 func (d *DockerCLI) run(ctx context.Context, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	// #nosec G204 -- fixed absolute binary; object IDs are validated and passed after "--".
-	cmd := exec.CommandContext(ctx, d.path, args...)
-	cmd.Env = dockerEnv()
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, &dockerError{err: err, stderr: strings.TrimSpace(stderr.String())}
-	}
-	return stdout.Bytes(), nil
+	return d.c.Run(ctx, 60*time.Second, args...)
 }
 
-type dockerError struct {
-	err    error
-	stderr string
-}
-
-func (e *dockerError) Error() string { return fmt.Sprintf("docker: %v: %s", e.err, e.stderr) }
-
-func isNotFound(err error) bool {
-	var de *dockerError
-	if !errors.As(err, &de) {
-		return false
-	}
-	s := strings.ToLower(de.stderr)
-	return strings.Contains(s, "no such") || strings.Contains(s, "not found")
-}
-
-// dockerEnv passes through only what the client needs to find the daemon
-// (rootless Docker lives under XDG_RUNTIME_DIR).
-func dockerEnv() []string {
-	env := []string{"PATH=/usr/bin:/bin"}
-	for _, k := range []string{"HOME", "USERPROFILE", "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "XDG_RUNTIME_DIR", "SystemRoot", "TEMP", "TMP"} {
-		if v, ok := os.LookupEnv(k); ok {
-			env = append(env, k+"="+v)
-		}
-	}
-	return env
-}
+func isNotFound(err error) bool { return dockercli.IsNotFound(err) }
 
 func objectArgs(kind manifest.Kind) (string, string, error) {
 	switch kind {

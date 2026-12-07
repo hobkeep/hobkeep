@@ -1,0 +1,211 @@
+{
+  "name": "hobkeep",
+  "networks": {
+    "hobkeep_core": {
+      "internal": true,
+      "ipam": {
+        "config": [
+          {
+            "subnet": "10.213.0.0/24"
+          }
+        ]
+      },
+      "labels": {
+        "io.hobkeep.managed": "true"
+      },
+      "name": "hobkeep_core"
+    },
+    "hobkeep_ingress": {
+      "driver": "bridge",
+      "driver_opts": {
+        "com.docker.network.bridge.enable_ip_masquerade": "false",
+        "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"
+      },
+      "labels": {
+        "io.hobkeep.managed": "true"
+      },
+      "name": "hobkeep_ingress"
+    }
+  },
+  "services": {
+    "hobkeep-dns": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "command": [
+        "dns",
+        "serve",
+        "--config",
+        "/etc/hobkeep/dns.json"
+      ],
+      "container_name": "hobkeep-dns",
+      "image": "hobkeep-runtime:0123456789ab",
+      "init": true,
+      "labels": {
+        "io.hobkeep.class": "infra",
+        "io.hobkeep.config-hash": "15afdffb84b697d9",
+        "io.hobkeep.managed": "true"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      },
+      "mem_limit": "64m",
+      "networks": {
+        "hobkeep_core": {
+          "ipv4_address": "10.213.0.53"
+        }
+      },
+      "pids_limit": 512,
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "sysctls": {
+        "net.ipv4.ip_unprivileged_port_start": "0"
+      },
+      "tmpfs": [
+        "/tmp:rw,noexec,nosuid,nodev,size=256m"
+      ],
+      "user": "1000:1000",
+      "volumes": [
+        "/home/user/.local/share/hobkeep/config/dns.json:/etc/hobkeep/dns.json:ro",
+        "/home/user/.local/share/hobkeep/logs/egress:/var/log/hobkeep/egress:rw"
+      ]
+    },
+    "llama-swap": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "llama-swap",
+      "depends_on": [
+        "hobkeep-dns"
+      ],
+      "dns": [
+        "10.213.0.53"
+      ],
+      "entrypoint": [
+        "/app/llama-swap",
+        "-config",
+        "/etc/hobkeep/llama-swap.json",
+        "-listen",
+        ":8080"
+      ],
+      "env_file": [
+        "/home/user/.local/share/hobkeep/secrets/runtime.env"
+      ],
+      "environment": {
+        "HOME": "/tmp"
+      },
+      "healthcheck": {
+        "disable": true
+      },
+      "image": "ghcr.io/mostlygeek/llama-swap:v275-cpu-b12464-non-root@sha256:0a934ac4be163bc055526ca709e263eb033aeb33fdb35919efdb71d675d19f5f",
+      "init": true,
+      "labels": {
+        "io.hobkeep.class": "runtime",
+        "io.hobkeep.config-hash": "6c1ebfcbf7167a17",
+        "io.hobkeep.managed": "true"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      },
+      "networks": {
+        "hobkeep_core": {}
+      },
+      "pids_limit": 512,
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "tmpfs": [
+        "/tmp:rw,noexec,nosuid,nodev,size=256m"
+      ],
+      "user": "1000:1000",
+      "volumes": [
+        "/home/user/.local/share/hobkeep/config/llama-swap.json:/etc/hobkeep/llama-swap.json:ro",
+        "/home/user/.local/share/hobkeep/models:/models:ro"
+      ]
+    },
+    "open-webui": {
+      "cap_drop": [
+        "ALL"
+      ],
+      "container_name": "open-webui",
+      "depends_on": [
+        "hobkeep-dns"
+      ],
+      "dns": [
+        "10.213.0.53"
+      ],
+      "env_file": [
+        "/home/user/.local/share/hobkeep/secrets/webui.env"
+      ],
+      "environment": {
+        "ANONYMIZED_TELEMETRY": "false",
+        "DEFAULT_USER_ROLE": "pending",
+        "DO_NOT_TRACK": "true",
+        "ENABLE_CODE_EXECUTION": "false",
+        "ENABLE_CODE_INTERPRETER": "false",
+        "ENABLE_COMMUNITY_SHARING": "false",
+        "ENABLE_IMAGE_GENERATION": "false",
+        "ENABLE_OLLAMA_API": "false",
+        "ENABLE_OPENAI_API": "true",
+        "ENABLE_SIGNUP": "false",
+        "ENABLE_VERSION_UPDATE_CHECK": "false",
+        "ENABLE_WEB_SEARCH": "false",
+        "HF_HUB_OFFLINE": "1",
+        "HOME": "/tmp",
+        "OFFLINE_MODE": "true",
+        "OPENAI_API_BASE_URL": "http://api.hobkeep.localhost:7000/v1",
+        "RAG_EMBEDDING_MODEL_AUTO_UPDATE": "false",
+        "RAG_RERANKING_MODEL_AUTO_UPDATE": "false",
+        "SCARF_NO_ANALYTICS": "true",
+        "WEBUI_ADMIN_EMAIL": "admin@hobkeep.localhost",
+        "WEBUI_ADMIN_NAME": "admin",
+        "WEBUI_AUTH": "true",
+        "WEBUI_URL": "http://chat.hobkeep.localhost:7000",
+        "WHISPER_MODEL_AUTO_UPDATE": "false"
+      },
+      "image": "ghcr.io/open-webui/open-webui:v0.13.4@sha256:d5168bfbc28609eff5bea1b438dd864cf64d185cf6582c02244865e18385b901",
+      "init": true,
+      "labels": {
+        "io.hobkeep.class": "data",
+        "io.hobkeep.managed": "true"
+      },
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-file": "3",
+          "max-size": "10m"
+        }
+      },
+      "mem_limit": "2g",
+      "networks": {
+        "hobkeep_core": {}
+      },
+      "pids_limit": 512,
+      "read_only": true,
+      "restart": "unless-stopped",
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "tmpfs": [
+        "/tmp:rw,nosuid,nodev,size=512m"
+      ],
+      "user": "1000:1000",
+      "volumes": [
+        "/home/user/.local/share/hobkeep/state/open-webui:/app/backend/data:rw"
+      ]
+    }
+  }
+}

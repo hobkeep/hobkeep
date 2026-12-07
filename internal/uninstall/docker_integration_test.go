@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -36,7 +35,7 @@ func uniq(prefix string) string {
 
 func dockerRun(t *testing.T, d *DockerCLI, args ...string) {
 	t.Helper()
-	if out, err := exec.Command(d.path, args...).CombinedOutput(); err != nil { // #nosec G204 -- test helper
+	if out, err := d.run(context.Background(), args...); err != nil {
 		t.Fatalf("docker %v: %v\n%s", args, err, out)
 	}
 }

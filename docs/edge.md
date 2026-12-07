@@ -7,7 +7,7 @@ hobkeep-edge is the only process in the stack with a published port
 | Host | Upstream | Who authenticates |
 |---|---|---|
 | `chat.hobkeep.localhost` | Open WebUI | Open WebUI (its own login) |
-| `api.hobkeep.localhost` | Gateway (LiteLLM until v0.4) | The edge, with a per-app key |
+| `api.hobkeep.localhost` | llama-swap (our own gateway from v0.4) | The edge, with a per-app key |
 | `admin.hobkeep.localhost` | llama-swap admin API | The edge, with the engine's bearer token |
 
 ## Request policy, in order
@@ -76,22 +76,21 @@ body the same way the gateway will:
   case-fold to `model`, and it must be spelt `model` with a string value.
   This blocks duplicate-key and case tricks, where Go and Python parsers
   would pick different values.
-- Top-level LiteLLM control fields are refused: fallbacks, client-supplied
+- Top-level gateway control fields are refused: fallbacks, client-supplied
   `api_base`/`api_key`, `user_config`/`model_list`, `mock_*`, `litellm_*`,
   cloud credential prefixes and others. Any of them could make the gateway
   call a model or endpoint outside the key's scope.
 
-**Known limit:** that last check is a denylist of LiteLLM's top-level
-parameters as of the pinned version. It does not inspect nested objects. The
-v0.4 gateway replaces LiteLLM and turns this into an allowlist we control.
-Until then, the LiteLLM config must not let clients pass credentials
-(`allow_client_side_credentials` off) and must not define fallbacks between
-models with different scopes.
+**Known limit:** that last check is a denylist of known gateway parameters
+(LiteLLM's, as the most common) and does not inspect nested objects. v0.1
+runs no gateway: the edge talks straight to llama-swap, which ignores these
+fields, so the list is defence in depth. The v0.4 gateway turns it into an
+allowlist we control.
 
 ## Admin route
 
 A bearer token generated at install, compared in constant time, and held
-only by the engine. It is never forwarded upstream. `GET /metrics` on the
+only by the engine. It is never forwarded upstream; the edge sends the runtime's upstream key instead. `GET /metrics` on the
 admin host serves per-key counters in Prometheus text format. Label values
 come only from hobkeep's own vocabulary (host, key id, status class,
 reason), never from the client.

@@ -1,0 +1,135 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"os"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"github.com/hobkeep/hobkeep/internal/dockercli"
+	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/stack"
+)
+
+// stackDocker is replaced in tests.
+var stackDocker = func(ctx context.Context) (stack.Docker, error) { return dockercli.Find(ctx) }
+
+func newUpCmd() *cobra.Command {
+	var (
+		port   int
+		subnet string
+		email  string
+	)
+	cmd := &cobra.Command{
+		Use:   "up",
+		Short: "Start the local AI stack",
+		Long: "Prepare the hobkeep directory, generate secrets and config, and start the\n" +
+			"stack: llama-swap (llama.cpp), Open WebUI, hobkeep-edge and hobkeep-dns.\n\n" +
+			"Only hobkeep-edge is published, on 127.0.0.1. No container can reach the\n" +
+			"internet. Models are the .gguf files in the models folder.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, err := home.Default()
+			if err != nil {
+				return err
+			}
+			pfx, err := netip.ParsePrefix(subnet)
+			if err != nil {
+				return fmt.Errorf("--subnet: %w", err)
+			}
+			d, err := stackDocker(cmd.Context())
+			if err != nil {
+				return err
+			}
+			exe, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			res, err := stack.Up(cmd.Context(), stack.Options{
+				Root: root, Port: port, Subnet: pfx, AdminEmail: email,
+				Docker: d, Executable: exe, Out: cmd.ErrOrStderr(),
+			})
+			if err != nil {
+				return err
+			}
+			w := cmd.OutOrStdout()
+			fmt.Fprintf(w, "\nhobkeep is up.\n  Chat: %s\n  API:  %s  (create a key: hobkeep keys create --label NAME)\n", res.ChatURL, res.APIURL)
+			if len(res.Models) == 0 {
+				fmt.Fprintf(w, "  No models yet: put a .gguf file in %s and run hobkeep up again.\n", home.At(root).Models)
+			} else {
+				fmt.Fprintf(w, "  Models: %v\n", res.Models)
+			}
+			if res.Bootstrapped {
+				fmt.Fprintf(w, "\nOpen WebUI admin (shown once; change the password after signing in):\n  Email:    %s\n  Password: %s\n", res.AdminEmail, res.AdminPassword)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&port, "port", 7000, "loopback port for hobkeep-edge")
+	cmd.Flags().StringVar(&subnet, "subnet", stack.DefaultSubnet.String(), "IPv4 /24 for the internal network")
+	cmd.Flags().StringVar(&email, "admin-email", "admin@hobkeep.localhost", "Open WebUI admin login, used on first start")
+	return cmd
+}
+
+func newDownCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "down",
+		Short: "Stop the stack (config, data and models are kept)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root, err := home.Default()
+			if err != nil {
+				return err
+			}
+			d, err := stackDocker(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if err := stack.Down(cmd.Context(), d, root); err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), "hobkeep is down.")
+			return nil
+		},
+	}
+}
+
+func newStatusCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show the stack's containers",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			d, err := stackDocker(cmd.Context())
+			if err != nil {
+				return err
+			}
+			rows, err := stack.Status(cmd.Context(), d)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				if rows == nil {
+					rows = []stack.ServiceStatus{}
+				}
+				return writeJSON(cmd.OutOrStdout(), rows)
+			}
+			if len(rows) == 0 {
+				fmt.Fprintln(cmd.OutOrStdout(), "hobkeep is not running. Start it with: hobkeep up")
+				return nil
+			}
+			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
+			fmt.Fprintln(tw, "SERVICE\tSTATE\tHEALTH\tPORTS\tIMAGE")
+			for _, r := range rows {
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Service, r.State, r.Health, r.Ports, r.Image)
+			}
+			return tw.Flush()
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	return cmd
+}

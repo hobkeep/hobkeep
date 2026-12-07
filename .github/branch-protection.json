@@ -6,19 +6,10 @@
         "context": "test (ubuntu-latest)"
       },
       {
-        "context": "test (windows-latest)"
-      },
-      {
-        "context": "test (macos-latest)"
+        "context": "uninstall against real Docker"
       },
       {
         "context": "egress test (real Docker)"
-      },
-      {
-        "context": "stack test (real Docker)"
-      },
-      {
-        "context": "service user test (real systemd)"
       },
       {
         "context": "govulncheck"

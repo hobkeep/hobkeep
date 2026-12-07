@@ -15,7 +15,7 @@ import (
 func CheckSocket(path string) Result {
 	const id, title = "socket", "engine socket is private"
 	if runtime.GOOS == "windows" {
-		return result(id, title, Skip, "the socket folder's ACL check is not written yet (#8)", "")
+		return result(id, title, Skip, "on Windows the engine refuses to start unless the socket folder's ACL is private", "")
 	}
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {

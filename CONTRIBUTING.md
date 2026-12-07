@@ -70,9 +70,9 @@ Apply these as soon as the repository is public.
    gh api -X POST repos/hobkeep/hobkeep/rulesets --input .github/rulesets/release-tags.json
    ```
 
-   CI skips pull requests that touch only docs, so their required checks never
-   report. Repository admins may bypass the rules through a pull request and
-   merge those.
+   Every pull request runs the required checks, docs-only ones included, so
+   no merge needs the admin bypass. Pushes to `main` that touch only docs
+   skip CI.
 2. **Private vulnerability reporting**, which SECURITY.md relies on:
 
    ```bash

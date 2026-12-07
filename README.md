@@ -42,17 +42,35 @@ go run ./cmd/hobkeep models recommend
 go run ./cmd/hobkeep doctor
 ```
 
-## Architecture (so far)
+## How it works
 
-```
-hobkeep (CLI / TUI) ──HTTP over Unix socket──▶ hobkeep engine
-                       0700 dir, 0600 socket,
-                       no TCP port
+```mermaid
+flowchart LR
+    A["Install<br/>service user,<br/>rootless Docker"] --> B["Detect<br/>hardware"] --> C["Recommend<br/>models that fit"] --> D["Verified download<br/>allowlist + SHA-256"] --> E["hobkeep up"] --> F["status · doctor ·<br/>egress watch"]
 ```
 
-The CLI and terminal dashboard are thin clients. All state lives in the engine,
-reached only through a versioned local API (`/v1/...`), which the web
-dashboard will also use later.
+```mermaid
+flowchart LR
+    CLI["hobkeep CLI / TUI"] -- "Unix socket,<br/>no TCP port" --> ENG["hobkeep engine<br/>(_hobkeep user)"]
+    APP["Browser / local apps"] -- "127.0.0.1:7000 only" --> EDGE
+    subgraph DOCKER["rootless Docker"]
+        EDGE["hobkeep-edge<br/>auth + policy"] --> UI["Open WebUI"]
+        EDGE --> LS["llama-swap<br/>(llama.cpp)"]
+        UI --> LS
+        DNS["hobkeep-dns"]
+    end
+    ENG --> DOCKER
+    ENG -- "only on request,<br/>allowlisted + logged" --> NET(("Hugging Face,<br/>signed catalog"))
+```
+
+The CLI and terminal dashboard are thin clients of the engine's versioned
+local API (`/v1/...`), which the web dashboard will also use. The AI
+containers sit on an internal Docker network with no route to the internet;
+only the engine reaches out, for downloads you ask for and signed catalog
+updates, and every connection goes to the egress log.
+
+See [docs/architecture.md](docs/architecture.md) for trust boundaries, every
+egress point, the Windows (WSL2) and macOS splits, and what is still planned.
 
 ## Platforms
 

@@ -17,6 +17,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/doctor"
 	"github.com/hobkeep/hobkeep/internal/egress"
 	"github.com/hobkeep/hobkeep/internal/hardware"
 	"github.com/hobkeep/hobkeep/internal/models"
@@ -309,4 +310,11 @@ func (c *Client) Egress(ctx context.Context, q EgressQuery, fn func(egress.Event
 		return err
 	}
 	return nil
+}
+
+// Doctor runs the engine's checks.
+func (c *Client) Doctor(ctx context.Context, skipEgress bool) (doctor.Report, error) {
+	var out doctor.Report
+	err := c.do(ctx, c.long, http.MethodGet, api.PathDoctor+"?skip_egress="+strconv.FormatBool(skipEgress), nil, &out)
+	return out, err
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/client"
+	"github.com/hobkeep/hobkeep/internal/doctor"
 	"github.com/hobkeep/hobkeep/internal/egress"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/models"
@@ -352,5 +353,32 @@ func TestEgressEndpoint(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, api.PathEgress, nil))
 	if rec.Code != http.StatusTooManyRequests {
 		t.Errorf("over the cap: %d", rec.Code)
+	}
+}
+
+func TestDoctorEndpoint(t *testing.T) {
+	s, c, _ := stackServer(t)
+	rep, err := c.Doctor(context.Background(), true)
+	if err != nil || len(rep.Results) == 0 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	ids := map[string]doctor.Status{}
+	for _, r := range rep.Results {
+		ids[r.ID] = r.Status
+	}
+	// The fake Docker reports rootful and no containers.
+	if ids["docker"] != doctor.Warn || ids["containers"] != doctor.Skip || ids["home"] == "" {
+		t.Errorf("%+v", ids)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, api.PathDoctor+"?skip_egress=maybe", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("bad query: %d", rec.Code)
+	}
+	s.stack.busy.Lock()
+	_, err = c.Doctor(context.Background(), true)
+	s.stack.busy.Unlock()
+	if err == nil || !strings.Contains(err.Error(), "409") {
+		t.Errorf("during up: %v", err)
 	}
 }

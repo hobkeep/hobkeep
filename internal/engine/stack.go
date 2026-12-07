@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/dockercli"
+	"github.com/hobkeep/hobkeep/internal/doctor"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/models"
@@ -76,6 +79,7 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.PathModels, s.handleModels)
 	mux.HandleFunc("POST "+api.PathModelsPull, s.handleModelsPull)
 	mux.HandleFunc("GET "+api.PathEgress, s.handleEgress)
+	mux.HandleFunc("GET "+api.PathDoctor, s.handleDoctor)
 	mux.HandleFunc("GET "+api.PathStorage, s.handleStorage)
 	mux.HandleFunc("POST "+api.PathStorageModelsDir, s.handleStorageModelsDir)
 	mux.HandleFunc("GET "+api.PathUpdate, s.handleUpdateStatus)
@@ -481,4 +485,32 @@ func (s *Server) handleStorageModelsDir(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// handleDoctor runs the checks that need the engine's view: its hobkeep
+// directory and its Docker. The CLI adds the socket check.
+func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
+	skip, err := strconv.ParseBool(cmp.Or(r.URL.Query().Get("skip_egress"), "false"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: "skip_egress takes true or false"})
+		return
+	}
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	if !s.stack.busy.TryLock() {
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "the stack is starting or stopping"})
+		return
+	}
+	defer s.stack.busy.Unlock()
+	env := doctor.Env{Root: root, SkipEgress: skip}
+	if d, err := s.stack.docker(r.Context()); err == nil {
+		env.Docker = d
+	}
+	if doctor.InWSL() {
+		env.WSLConf = func() ([]byte, error) { return os.ReadFile("/etc/wsl.conf") }
+	}
+	writeJSON(w, http.StatusOK, doctor.Run(r.Context(), env))
 }

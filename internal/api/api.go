@@ -36,6 +36,9 @@ const (
 	// allowed events too, since=SECONDS (0 for every event kept, default
 	// 3600), follow=true to keep the stream open for new events.
 	PathEgress = "/" + Version + "/egress"
+	// PathDoctor runs the engine's checks: GET, doctor.Report. Query:
+	// skip_egress=true leaves out the live egress probe.
+	PathDoctor = "/" + Version + "/doctor"
 	// PathStorageModelsDir changes the models folder: POST
 	// StorageModelsDirRequest, returns storage.Status.
 	PathStorageModelsDir = "/" + Version + "/storage/models-dir"

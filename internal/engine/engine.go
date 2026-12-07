@@ -28,11 +28,13 @@ type Server struct {
 	// hardware is the detection source; tests replace it with fixtures.
 	hardware hardware.Sources
 	stack    *stackDeps
+	// egressSlots caps concurrent egress streams.
+	egressSlots chan struct{}
 }
 
 // New returns an engine API server reporting the given build info.
 func New(info buildinfo.Info) *Server {
-	s := &Server{info: info, hardware: hardware.DefaultSources(), stack: defaultStackDeps()}
+	s := &Server{info: info, hardware: hardware.DefaultSources(), stack: defaultStackDeps(), egressSlots: make(chan struct{}, maxEgressWatchers)}
 	s.http = &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

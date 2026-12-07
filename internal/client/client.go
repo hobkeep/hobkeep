@@ -12,10 +12,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/egress"
 	"github.com/hobkeep/hobkeep/internal/hardware"
 	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
@@ -266,4 +268,45 @@ func (c *Client) SetModelsDir(ctx context.Context, path string) (storage.Status,
 	var out storage.Status
 	err := c.post(ctx, c.http, api.PathStorageModelsDir, api.StorageModelsDirRequest{Path: path}, &out)
 	return out, err
+}
+
+// EgressQuery selects egress events.
+type EgressQuery struct {
+	All    bool
+	Since  time.Duration // 0 for every event kept
+	Follow bool
+}
+
+// Egress streams egress events from the engine's logs, calling fn for
+// each, until the stream ends, fn fails, or ctx is done.
+func (c *Client) Egress(ctx context.Context, q EgressQuery, fn func(egress.Event) error) error {
+	v := url.Values{}
+	v.Set("all", strconv.FormatBool(q.All))
+	v.Set("follow", strconv.FormatBool(q.Follow))
+	v.Set("since", strconv.FormatInt(int64(q.Since/time.Second), 10))
+	resp, err := c.send(ctx, c.long, http.MethodGet, api.PathEgress+"?"+v.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var l api.EgressLine
+		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
+			return fmt.Errorf("engine: bad egress line: %w", err)
+		}
+		switch {
+		case l.Error != "":
+			return fmt.Errorf("engine: %s", l.Error)
+		case l.Event != nil:
+			if err := fn(*l.Event); err != nil {
+				return err
+			}
+		}
+	}
+	if err := sc.Err(); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
 }

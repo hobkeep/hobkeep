@@ -17,6 +17,8 @@ import (
 	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/client"
+	"github.com/hobkeep/hobkeep/internal/egress"
+	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
 )
@@ -272,5 +274,83 @@ func TestStorageEndpoints(t *testing.T) {
 	s.stack.pulling.Unlock()
 	if err == nil || !strings.Contains(err.Error(), "409") {
 		t.Fatalf("during a download: %v", err)
+	}
+}
+
+func TestEgressEndpoint(t *testing.T) {
+	s, c, root := stackServer(t)
+	old := egressPoll
+	egressPoll = 10 * time.Millisecond
+	t.Cleanup(func() { egressPoll = old })
+	dir := home.At(root).EgressLogs()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := egress.OpenLog(dir, egress.SourceDNS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	now := time.Now()
+	_ = l.Append(egress.Event{Time: now, Client: "probe", Dest: "evil.example", Decision: egress.Denied, Rule: "dns-not-allowlisted"})
+	_ = l.Append(egress.Event{Time: now, Client: "open-webui", Dest: "llama-swap", Decision: egress.Allowed, Rule: "dns-allowlisted"})
+	_ = l.Append(egress.Event{Time: now.Add(-3 * time.Hour), Client: "old", Dest: "old.example", Decision: egress.Denied, Rule: "r"})
+
+	collect := func(q client.EgressQuery) []string {
+		t.Helper()
+		var got []string
+		if err := c.Egress(context.Background(), q, func(e egress.Event) error { got = append(got, e.Dest); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := collect(client.EgressQuery{Since: time.Hour}); len(got) != 1 || got[0] != "evil.example" {
+		t.Errorf("denied, last hour: %v", got)
+	}
+	if got := collect(client.EgressQuery{All: true}); len(got) != 3 {
+		t.Errorf("all, since 0: %v", got)
+	}
+
+	// Following: a new event arrives on the open stream.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	seen := make(chan string, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Egress(ctx, client.EgressQuery{Since: time.Hour, Follow: true}, func(e egress.Event) error { seen <- e.Dest; return nil })
+	}()
+	if d := <-seen; d != "evil.example" {
+		t.Fatalf("first %s", d)
+	}
+	_ = l.Append(egress.Event{Time: time.Now(), Client: "probe", Dest: "new.example", Decision: egress.Denied, Rule: "dns-not-allowlisted"})
+	select {
+	case d := <-seen:
+		if d != "new.example" {
+			t.Fatalf("followed %s", d)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("new event not streamed")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("after cancel: %v", err)
+	}
+
+	// Bad queries and the stream cap.
+	h := s.Handler()
+	for _, q := range []string{"all=maybe", "since=-1", "since=x", "follow=2"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, api.PathEgress+"?"+q, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", q, rec.Code)
+		}
+	}
+	for range maxEgressWatchers {
+		s.egressSlots <- struct{}{}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, api.PathEgress, nil))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("over the cap: %d", rec.Code)
 	}
 }

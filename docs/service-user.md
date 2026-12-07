@@ -80,8 +80,16 @@ command can be run again. Downloaded models in `/var/lib/hobkeep` are deleted.
 needs no root and the file is owned by `_hobkeep`. See
 [downloads.md](downloads.md).
 
+## Egress log
+
+The egress log lives in `_hobkeep`'s private folder, which your user
+cannot read. `hobkeep egress watch` asks the engine for it instead
+(`GET /v1/egress`, NDJSON): the same filters (`--all`, `--since`,
+`--follow`), at most 8 streams at once, and an empty heartbeat line every
+15 s while following so a dead client is noticed. Reading the log needs
+no sudo; it needs membership of the `hobkeep` group, like everything else
+the engine does.
+
 ## Not yet
 
-- `hobkeep egress watch` reads the log directly, so under the service it
-  needs an engine endpoint too.
 - macOS (v0.2) and Windows/WSL2 (#18).

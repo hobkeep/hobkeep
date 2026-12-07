@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/hobkeep/hobkeep/internal/client"
 	"github.com/hobkeep/hobkeep/internal/dnsguard"
 	"github.com/hobkeep/hobkeep/internal/egress"
 	"github.com/hobkeep/hobkeep/internal/home"
@@ -24,7 +25,7 @@ var egressDir = func() (string, error) {
 	return home.At(dir).EgressLogs(), nil
 }
 
-func newEgressCmd() *cobra.Command {
+func newEgressCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "egress",
 		Short: "See every outbound attempt from the stack",
@@ -47,6 +48,16 @@ func newEgressCmd() *cobra.Command {
 			"container without any DNS query, so it does not appear here.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			out := cmd.OutOrStdout()
+			emit := func(e egress.Event) error { return printEvent(out, e, asJSON) }
+			// Under the service the logs are the engine's, readable only
+			// by it: ask it for them.
+			if c, ok := o.service(); ok {
+				if follow && !asJSON {
+					fmt.Fprintln(cmd.ErrOrStderr(), "Watching the engine's egress log (Ctrl-C to stop)")
+				}
+				return c.Egress(cmd.Context(), client.EgressQuery{All: all, Since: since, Follow: follow}, emit)
+			}
 			dir, err := egressDir()
 			if err != nil {
 				return err
@@ -56,8 +67,6 @@ func newEgressCmd() *cobra.Command {
 				f.Since = time.Now().Add(-since)
 			}
 			r := egress.NewReader(dir, f)
-			out := cmd.OutOrStdout()
-			emit := func(e egress.Event) error { return printEvent(out, e, asJSON) }
 			if !follow {
 				evs, err := r.Poll()
 				for _, e := range evs {

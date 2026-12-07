@@ -77,7 +77,12 @@ hk models pull stories15m-q4_0
 s=$(sudo stat -c "%U %a" "/var/lib/hobkeep/data/models/$model.gguf"); [ "$s" = "_hobkeep 600" ] || fail "model file: $s"
 echo "66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739  /var/lib/hobkeep/data/models/$model.gguf" | sudo sha256sum -c -
 sudo sh -c 'cat /var/lib/hobkeep/data/logs/egress/egress-downloader-*.jsonl' | tee /dev/stderr | grep -q '"dest":"huggingface.co"' || fail "the download is not in the egress log"
+# The same log through the engine, without sudo: the CLI cannot read it.
+[ -r /var/lib/hobkeep/data/logs/egress ] && fail "the egress log is readable by $USER"
+hk egress watch --all --follow=false --json | tee /dev/stderr | grep -q '"dest":"huggingface.co"' || fail "egress watch through the engine misses the download"
 hk models list
+hk storage
+hk storage estimate stories15m-q4_0
 hk up --port "$port"
 
 step "a per-app key through the service, and a chat completion through the edge"

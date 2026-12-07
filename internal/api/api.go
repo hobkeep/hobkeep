@@ -9,6 +9,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/buildinfo"
 	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
+	"github.com/hobkeep/hobkeep/internal/egress"
 	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
 )
@@ -31,6 +32,10 @@ const (
 	PathUpdate      = "/" + Version + "/update"       // GET, UpdateStatus
 	PathUpdateCheck = "/" + Version + "/update/check" // POST, UpdateStatus
 	PathStorage     = "/" + Version + "/storage"      // GET, storage.Status
+	// PathEgress streams EgressLine objects (NDJSON). Query: all=true for
+	// allowed events too, since=SECONDS (0 for every event kept, default
+	// 3600), follow=true to keep the stream open for new events.
+	PathEgress = "/" + Version + "/egress"
 	// PathStorageModelsDir changes the models folder: POST
 	// StorageModelsDirRequest, returns storage.Status.
 	PathStorageModelsDir = "/" + Version + "/storage/models-dir"
@@ -106,6 +111,13 @@ type ModelsResponse struct {
 type ModelsPullRequest struct {
 	ID            string `json:"id"`
 	AcceptLicence bool   `json:"accept_licence,omitempty"`
+}
+
+// EgressLine is one line of the /v1/egress stream. A line with neither
+// field is a heartbeat, sent while following when nothing has happened.
+type EgressLine struct {
+	Event *egress.Event `json:"event,omitempty"`
+	Error string        `json:"error,omitempty"`
 }
 
 // StorageModelsDirRequest is the body of POST /v1/storage/models-dir.

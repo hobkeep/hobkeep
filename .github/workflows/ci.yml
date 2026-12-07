@@ -152,3 +152,48 @@ jobs:
         env:
           HOBKEEP_DOCKER_TESTS: "1"
         run: go test -count=1 -timeout 35m -run 'RealDocker' -v ./internal/stack
+
+  service-user:
+    name: service user test (real systemd)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install rootless Docker prerequisites
+        run: |
+          set -eux
+          if ! command -v dockerd-rootless.sh >/dev/null; then
+            # Docker's own apt repository, as the install docs require: the
+            # runner's Docker does not come with the rootless extras.
+            . /etc/os-release
+            sudo install -m 0755 -d /etc/apt/keyrings
+            sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+            echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \
+              | sudo tee /etc/apt/sources.list.d/docker-rootless.list
+            sudo apt-get update -q
+            sudo apt-get install -y -q uidmap docker-ce-rootless-extras
+          fi
+          ls -l /etc/apparmor.d | grep -i rootlesskit || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+      - name: Build
+        run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/hobkeep" ./cmd/hobkeep
+      - name: Run the service user test
+        run: ./scripts/ci/service-user-test.sh "$RUNNER_TEMP/hobkeep"
+      - name: Engine and Docker logs on failure
+        if: failure()
+        run: |
+          id _hobkeep || true
+          sudo systemctl show "user@$(id -u _hobkeep).service" -p Environment || true
+          sudo systemctl --user -M _hobkeep@ show-environment || true
+          sudo journalctl -u hobkeep-engine --no-pager -n 100 || true
+          sudo journalctl _UID=$(id -u _hobkeep 2>/dev/null || echo 0) --no-pager -n 150 || true

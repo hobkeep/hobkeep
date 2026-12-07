@@ -18,6 +18,9 @@
         "context": "stack test (real Docker)"
       },
       {
+        "context": "service user test (real systemd)"
+      },
+      {
         "context": "govulncheck"
       },
       {

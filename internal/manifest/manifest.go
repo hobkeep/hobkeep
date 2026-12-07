@@ -41,6 +41,14 @@ const (
 	KindEnvVar       Kind = "env-var"       // persistent environment variable
 	KindKeystore     Kind = "keystore"      // OS keystore entry
 	KindCACert       Kind = "ca-cert"       // local CA certificate
+
+	// System install (`hobkeep system install`, its own manifest).
+	KindUser        Kind = "user"         // OS user
+	KindGroup       Kind = "group"        // OS group
+	KindGroupMember Kind = "group-member" // a user added to a group
+	KindSubIDs      Kind = "subids"       // subordinate uid/gid range
+	KindLinger      Kind = "linger"       // systemd-logind linger for a user
+	KindSystemFile  Kind = "system-file"  // a file outside the hobkeep directory
 )
 
 // State of an entry.

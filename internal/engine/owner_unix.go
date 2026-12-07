@@ -19,3 +19,14 @@ func checkOwner(dir string, fi fs.FileInfo) error {
 	}
 	return nil
 }
+
+func checkGroup(dir string, fi fs.FileInfo, gid int) error {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fmt.Errorf("cannot determine group of %s", dir)
+	}
+	if int(st.Gid) != gid {
+		return fmt.Errorf("socket directory %s has group %d, expected %d", dir, st.Gid, gid)
+	}
+	return nil
+}

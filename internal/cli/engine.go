@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -20,7 +21,7 @@ func newEngineCmd(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ln, err := engine.Listen(path)
+			ln, err := engine.ListenGroup(path, os.Getenv(engine.EnvSocketGroup))
 			if err != nil {
 				return err
 			}

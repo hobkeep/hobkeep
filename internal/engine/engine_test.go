@@ -166,3 +166,18 @@ func TestHandlerHardware(t *testing.T) {
 		t.Fatalf("unexpected report %+v", r)
 	}
 }
+
+func TestPeerPolicy(t *testing.T) {
+	self := os.Getuid()
+	private := peerPolicy(-1)
+	if !private(self) || !private(0) {
+		t.Fatal("own user and root must be allowed")
+	}
+	if private(self + 12345) {
+		t.Fatal("another user allowed on a private socket")
+	}
+	// A uid that does not exist is never a group member.
+	if peerPolicy(4242)(2147480000) {
+		t.Fatal("unknown uid allowed")
+	}
+}

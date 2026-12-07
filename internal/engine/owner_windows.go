@@ -8,3 +8,5 @@ import "io/fs"
 // %LocalAppData%, whose inherited ACL already restricts access to the user.
 // Explicit ACL verification is tracked for the Windows installer work.
 func checkOwner(string, fs.FileInfo) error { return nil }
+
+func checkGroup(string, fs.FileInfo, int) error { return nil }

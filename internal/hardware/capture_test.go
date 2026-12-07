@@ -67,10 +67,10 @@ func TestCaptureFilesArePrivate(t *testing.T) {
 
 func TestScrubber(t *testing.T) {
 	s := scrubber{replacer: strings.NewReplacer("muz", "user", "muz-pc", "host")}
-	in := []byte(`{"SPDisplaysDataType":[{"_name":"Apple M4","spdisplays_ndrvs":[{"_spdisplays_display-serial-number":"fd626d62"}],` +
-		`"volume_uuid":"8258FFF8-73AB-4A5C-9064-A53AD892196A","path":"/Users/muz/x"}]}`)
+	in := []byte(`{"SPDisplaysDataType":[{"_name":"Apple M4","spdisplays_ndrvs":[{"_spdisplays_display-serial-number":"a1b2c3d4"}],` +
+		`"volume_uuid":"0A1B2C3D-0000-4000-8000-000000000001","path":"/Users/muz/x"}]}`)
 	out := string(s.probe(Probe{ID: ProbeSPDisplays}, in))
-	for _, leak := range []string{"fd626d62", "8258FFF8", "muz", "spdisplays_ndrvs"} {
+	for _, leak := range []string{"a1b2c3d4", "0A1B2C3D", "muz", "spdisplays_ndrvs"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("scrubbed output still contains %q:\n%s", leak, out)
 		}

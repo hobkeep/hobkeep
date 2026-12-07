@@ -37,6 +37,16 @@ updates:
     commit-message:
       prefix: "tools"
 
+  # Probe image for the egress test.
+  - package-ecosystem: docker
+    directory: /internal/dnsguard/testdata/probe
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "test"
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

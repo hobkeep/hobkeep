@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -11,25 +10,13 @@ import (
 	"github.com/hobkeep/hobkeep/internal/apikey"
 )
 
-func runKeys(t *testing.T, args ...string) (string, string, error) {
-	t.Helper()
-	cmd := NewRootCmd(testInfo)
-	var out, errOut bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&errOut)
-	cmd.SetIn(strings.NewReader(""))
-	cmd.SetArgs(args)
-	err := cmd.Execute()
-	return out.String(), errOut.String(), err
-}
-
 func TestKeysCommands(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "edge", "keys.json")
 	old := keyStore
 	keyStore = func() (*apikey.Store, error) { return apikey.NewStore(path), nil }
 	t.Cleanup(func() { keyStore = old })
 
-	out, msg, err := runKeys(t, "keys", "create", "--label", "vscode", "--models", "qwen3-coder", "--expires", "30d")
+	out, msg, err := runCLI(t, "keys", "create", "--label", "vscode", "--models", "qwen3-coder", "--expires", "30d")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,12 +28,12 @@ func TestKeysCommands(t *testing.T) {
 		t.Fatalf("no warning: %s", msg)
 	}
 
-	out, _, err = runKeys(t, "keys", "list")
+	out, _, err = runCLI(t, "keys", "list")
 	if err != nil || !strings.Contains(out, tok.ID) || !strings.Contains(out, "qwen3-coder") || strings.Contains(out, tok.Secret) {
 		t.Fatalf("list: %v\n%s", err, out)
 	}
 
-	out, _, err = runKeys(t, "keys", "rotate", "vscode", "--json")
+	out, _, err = runCLI(t, "keys", "rotate", "vscode", "--json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +46,10 @@ func TestKeysCommands(t *testing.T) {
 	}
 	newTok, _ := apikey.Parse(rotated.Key)
 
-	if _, _, err := runKeys(t, "keys", "revoke", newTok.ID); err != nil {
+	if _, _, err := runCLI(t, "keys", "revoke", newTok.ID); err != nil {
 		t.Fatal(err)
 	}
-	out, _, _ = runKeys(t, "keys", "list", "--json")
+	out, _, _ = runCLI(t, "keys", "list", "--json")
 	var recs []apikey.Record
 	if err := json.Unmarshal([]byte(out), &recs); err != nil || len(recs) != 2 {
 		t.Fatalf("list json: %v %s", err, out)
@@ -80,7 +67,7 @@ func TestKeysCommands(t *testing.T) {
 		{"keys", "rotate", "x", "--grace", "-1h"},
 		{"keys", "revoke"},
 	} {
-		if _, _, err := runKeys(t, bad...); err == nil {
+		if _, _, err := runCLI(t, bad...); err == nil {
 			t.Errorf("%v accepted", bad)
 		}
 	}

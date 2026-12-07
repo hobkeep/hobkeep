@@ -12,6 +12,9 @@
         "context": "test (macos-latest)"
       },
       {
+        "context": "egress test (real Docker)"
+      },
+      {
         "context": "govulncheck"
       },
       {

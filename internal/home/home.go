@@ -134,3 +134,7 @@ func (l Layout) EdgeDir() string { return filepath.Join(l.State, "edge") }
 
 // EdgeKeys is the per-app API key store (hashes only).
 func (l Layout) EdgeKeys() string { return filepath.Join(l.EdgeDir(), "keys.json") }
+
+// EgressLogs holds the egress event log. hobkeep-dns mounts it read-write;
+// nothing else in the stack mounts it.
+func (l Layout) EgressLogs() string { return filepath.Join(l.Logs, "egress") }

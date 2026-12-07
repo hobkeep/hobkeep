@@ -104,3 +104,27 @@ jobs:
         env:
           HOBKEEP_DOCKER_TESTS: "1"
         run: go test -count=1 -run 'RealDocker' -v ./internal/uninstall
+
+  # The egress test from the install design: a container on hobkeep's
+  # internal network must not reach anything outside it, and its DNS
+  # attempts must show up in the egress log. Gates every PR.
+  egress:
+    name: egress test (real Docker)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Run the egress test
+        env:
+          HOBKEEP_DOCKER_TESTS: "1"
+        run: go test -count=1 -run 'RealDocker' -v ./internal/dnsguard

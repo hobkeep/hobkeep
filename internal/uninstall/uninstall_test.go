@@ -16,6 +16,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/wsl"
 )
 
 // fakeDocker is an in-memory Docker daemon.
@@ -439,5 +440,55 @@ func TestSecretIsOverwrittenBeforeRemoval(t *testing.T) {
 	b, _ := os.ReadFile(path)
 	if len(b) != len("top secret value") || bytes.Contains(b, []byte("secret")) {
 		t.Fatalf("not overwritten in place: %q", b)
+	}
+}
+
+type fakePS struct{ scripts []string }
+
+func (f *fakePS) Run(_ context.Context, s string) ([]byte, error) {
+	f.scripts = append(f.scripts, s)
+	return nil, nil
+}
+
+func TestUninstallRestoresHyperV(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		ps       bool
+		previous string
+		id       string
+		want     Action
+	}{
+		{"restored", true, "NotConfigured", wsl.HyperVEntryID, ActionRemoved},
+		{"not on Windows", false, "Allow", wsl.HyperVEntryID, ActionFailed},
+		{"tampered value", true, "Allow; calc.exe", wsl.HyperVEntryID, ActionFailed},
+		{"unknown id", true, "Allow", "hyperv:{other}", ActionRefused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMachine(t)
+			l := m.install()
+			man, _ := manifest.Open(l.Manifest)
+			_ = man.Record(manifest.KindFirewallRule, tc.id, map[string]string{wsl.AttrType: wsl.TypeHyperV, wsl.AttrPrevious: tc.previous}, func() error { return nil })
+			_ = man.Close()
+			ps := &fakePS{}
+			o := Options{}
+			if tc.ps {
+				o.PowerShell = ps
+			}
+			r, err := m.uninstall(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(r.Items, func(it Item) bool { return it.ID == tc.id })
+			if i < 0 || r.Items[i].Action != tc.want {
+				t.Fatalf("items %+v", r.Items)
+			}
+			ran := len(ps.scripts) > 0
+			if ran != (tc.want == ActionRemoved) {
+				t.Errorf("scripts %q", ps.scripts)
+			}
+			if ran && !strings.HasSuffix(ps.scripts[0], "-DefaultInboundAction "+tc.previous) {
+				t.Errorf("script %s", ps.scripts[0])
+			}
+		})
 	}
 }

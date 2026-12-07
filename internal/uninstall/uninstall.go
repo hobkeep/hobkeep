@@ -22,6 +22,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/wsl"
 )
 
 // Action is what happened to an item.
@@ -71,6 +72,9 @@ type Options struct {
 	WriteReport func(Report) error
 	// UserHome is the user's home directory, for the edited-file allowlist.
 	UserHome string
+	// PowerShell restores Windows settings (the Hyper-V firewall); nil
+	// off Windows.
+	PowerShell wsl.PowerShell
 }
 
 // Docker is the subset of Docker uninstall needs.
@@ -205,6 +209,10 @@ func (r *run) undo(e manifest.Entry) Item {
 		return r.undoModelsDir(e, it)
 	case manifest.KindFileEdit:
 		return r.undoFileEdit(e, it)
+	case manifest.KindFirewallRule:
+		if e.Attrs[wsl.AttrType] == wsl.TypeHyperV {
+			return r.undoHyperV(e, it)
+		}
 	case manifest.KindContainer, manifest.KindImage, manifest.KindVolume, manifest.KindNetwork:
 		r.handled[string(e.Kind)+"/"+e.ID] = true
 		return r.undoDocker(e, it)
@@ -487,4 +495,27 @@ func (r *run) finish() error {
 	}
 	_ = r.root.Close()
 	return os.RemoveAll(r.layout.Root)
+}
+
+// undoHyperV puts the WSL VM's Hyper-V firewall inbound default back.
+func (r *run) undoHyperV(e manifest.Entry, it Item) Item {
+	if e.ID != wsl.HyperVEntryID {
+		it.Action, it.Reason = ActionRefused, "unknown Hyper-V setting; the manifest may have been tampered with"
+		return it
+	}
+	if r.opts.PowerShell == nil {
+		it.Action, it.Reason = ActionFailed, "run hobkeep uninstall on Windows, as administrator, to restore the Hyper-V firewall"
+		return it
+	}
+	prev := e.Attrs[wsl.AttrPrevious]
+	if r.opts.DryRun {
+		it.Action, it.Reason = ActionPlanned, "inbound default back to "+prev
+		return it
+	}
+	if err := wsl.RestoreInbound(r.ctx, r.opts.PowerShell, prev); err != nil {
+		it.Action, it.Reason = ActionFailed, err.Error()
+		return it
+	}
+	it.Action, it.Reason = ActionRemoved, "inbound default back to "+prev
+	return it
 }

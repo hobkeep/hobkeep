@@ -28,7 +28,7 @@ func newModelsCmd(o *options) *cobra.Command {
 			"immutable revision, a size and a SHA-256, and is verified before it enters\n" +
 			"the models folder. Every connection is written to the egress log.",
 	}
-	cmd.AddCommand(newModelsListCmd(o), newModelsPullCmd(o))
+	cmd.AddCommand(newModelsListCmd(o), newModelsPullCmd(o), newModelsRecommendCmd(o))
 	return cmd
 }
 

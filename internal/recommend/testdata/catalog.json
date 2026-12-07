@@ -1,0 +1,471 @@
+{
+ "schema": 1,
+ "published": "2026-12-07",
+ "note": "TEST DATA for recommender golden tests: sizes and qualities are illustrative, hashes are fake.",
+ "sources": [
+  {
+   "id": "hf",
+   "base": "https://huggingface.co",
+   "hosts": [
+    "huggingface.co"
+   ]
+  }
+ ],
+ "models": [
+  {
+   "id": "qwen3.5-2b-q4_k_m",
+   "name": "qwen3.5-2b-q4_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.5-2b-q4_k_m.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.5-2b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.5-2b-q4_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 1500000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.5-2b",
+    "quant": "Q4_K_M",
+    "quality": {
+     "chat": 0.45,
+     "coding": 0.35
+    },
+    "kv_bytes_per_token": {
+     "f16": 24576,
+     "q8_0": 12288
+    },
+    "max_context": 262144
+   }
+  },
+  {
+   "id": "qwen3.5-4b-q4_k_m",
+   "name": "qwen3.5-4b-q4_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.5-4b-q4_k_m.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.5-4b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.5-4b-q4_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 2800000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.5-4b",
+    "quant": "Q4_K_M",
+    "quality": {
+     "chat": 0.55,
+     "coding": 0.48
+    },
+    "kv_bytes_per_token": {
+     "f16": 32768,
+     "q8_0": 16384
+    },
+    "max_context": 262144
+   }
+  },
+  {
+   "id": "qwen3.5-9b-q4_k_m",
+   "name": "qwen3.5-9b-q4_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.5-9b-q4_k_m.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.5-9b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.5-9b-q4_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 5700000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.5-9b",
+    "quant": "Q4_K_M",
+    "quality": {
+     "chat": 0.64,
+     "coding": 0.58
+    },
+    "kv_bytes_per_token": {
+     "f16": 32768,
+     "q8_0": 16384
+    },
+    "max_context": 262144
+   }
+  },
+  {
+   "id": "qwen3.5-9b-q8_0",
+   "name": "qwen3.5-9b-q8_0",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.5-9b-q8_0.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.5-9b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.5-9b-q8_0.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 9500000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.5-9b",
+    "quant": "Q8_0",
+    "quality": {
+     "chat": 0.64,
+     "coding": 0.58
+    },
+    "kv_bytes_per_token": {
+     "f16": 32768,
+     "q8_0": 16384
+    },
+    "max_context": 262144
+   }
+  },
+  {
+   "id": "gemma4-12b-q4_k_m",
+   "name": "gemma4-12b-q4_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "gemma4-12b-q4_k_m.gguf",
+     "source": "hf",
+     "repo": "org/gemma4-12b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "gemma4-12b-q4_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 7700000000
+    }
+   ],
+   "fit": {
+    "family": "gemma4-12b",
+    "quant": "Q4_K_M",
+    "quality": {
+     "chat": 0.66,
+     "coding": 0.55
+    },
+    "kv_bytes_per_token": {
+     "f16": 98304,
+     "q8_0": 49152
+    },
+    "max_context": 131072
+   }
+  },
+  {
+   "id": "gpt-oss-20b-mxfp4",
+   "name": "gpt-oss-20b-mxfp4",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "gpt-oss-20b-mxfp4.gguf",
+     "source": "hf",
+     "repo": "org/gpt-oss-20b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "gpt-oss-20b-mxfp4.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 12109566624
+    }
+   ],
+   "fit": {
+    "family": "gpt-oss-20b",
+    "quant": "MXFP4",
+    "quality": {
+     "chat": 0.7,
+     "coding": 0.62
+    },
+    "kv_bytes_per_token": {
+     "f16": 24576,
+     "q8_0": 12288
+    },
+    "max_context": 131072,
+    "moe": true,
+    "active_bytes": 3000000000,
+    "shared_bytes": 2000000000
+   }
+  },
+  {
+   "id": "qwen3.6-35b-a3b-q4_k_m",
+   "name": "qwen3.6-35b-a3b-q4_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.6-35b-a3b-q4_k_m.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.6-35b-a3b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.6-35b-a3b-q4_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 24000000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.6-35b-a3b",
+    "quant": "Q4_K_M",
+    "quality": {
+     "chat": 0.78,
+     "coding": 0.74
+    },
+    "kv_bytes_per_token": {
+     "f16": 40960,
+     "q8_0": 20480
+    },
+    "max_context": 262144,
+    "moe": true,
+    "active_bytes": 2000000000,
+    "shared_bytes": 1600000000
+   }
+  },
+  {
+   "id": "qwen3.6-35b-a3b-q3_k_m",
+   "name": "qwen3.6-35b-a3b-q3_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.6-35b-a3b-q3_k_m.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.6-35b-a3b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.6-35b-a3b-q3_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 16000000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.6-35b-a3b",
+    "quant": "Q3_K_M",
+    "quality": {
+     "chat": 0.78,
+     "coding": 0.74
+    },
+    "kv_bytes_per_token": {
+     "f16": 40960,
+     "q8_0": 20480
+    },
+    "max_context": 262144,
+    "moe": true,
+    "active_bytes": 1600000000,
+    "shared_bytes": 1400000000
+   }
+  },
+  {
+   "id": "qwen3.8-27b-iq3_xxs",
+   "name": "qwen3.8-27b-iq3_xxs",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.8-27b-iq3_xxs.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.8-27b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.8-27b-iq3_xxs.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 13000000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.8-27b",
+    "quant": "IQ3_XXS",
+    "quality": {
+     "chat": 0.8,
+     "coding": 0.82
+    },
+    "kv_bytes_per_token": {
+     "f16": 65536,
+     "q8_0": 34816
+    },
+    "max_context": 262144
+   }
+  },
+  {
+   "id": "qwen3.8-27b-q4_k_m",
+   "name": "qwen3.8-27b-q4_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.8-27b-q4_k_m.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.8-27b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.8-27b-q4_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 18000000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.8-27b",
+    "quant": "Q4_K_M",
+    "quality": {
+     "chat": 0.8,
+     "coding": 0.82
+    },
+    "kv_bytes_per_token": {
+     "f16": 65536,
+     "q8_0": 34816
+    },
+    "max_context": 262144
+   }
+  },
+  {
+   "id": "qwen3.8-27b-q2_k",
+   "name": "qwen3.8-27b-q2_k",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Apache-2.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": false
+   },
+   "files": [
+    {
+     "name": "qwen3.8-27b-q2_k.gguf",
+     "source": "hf",
+     "repo": "org/qwen3.8-27b",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "qwen3.8-27b-q2_k.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 10000000000
+    }
+   ],
+   "fit": {
+    "family": "qwen3.8-27b",
+    "quant": "Q2_K",
+    "quality": {
+     "chat": 0.8,
+     "coding": 0.82
+    },
+    "kv_bytes_per_token": {
+     "f16": 65536,
+     "q8_0": 34816
+    },
+    "max_context": 262144
+   }
+  },
+  {
+   "id": "flash-next-q4_k_m",
+   "name": "flash-next-q4_k_m",
+   "tasks": [
+    "chat",
+    "coding"
+   ],
+   "licence": {
+    "id": "Qwen-Community-1.0",
+    "url": "https://example.com/licence",
+    "requires_acceptance": true
+   },
+   "files": [
+    {
+     "name": "flash-next-q4_k_m.gguf",
+     "source": "hf",
+     "repo": "org/flash-next",
+     "revision": "0000000000000000000000000000000000000000",
+     "path": "flash-next-q4_k_m.gguf",
+     "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "size": 70000000000
+    }
+   ],
+   "fit": {
+    "family": "flash-next",
+    "quant": "Q4_K_M",
+    "quality": {
+     "chat": 0.9,
+     "coding": 0.9
+    },
+    "kv_bytes_per_token": {
+     "f16": 32768
+    },
+    "max_context": 262144,
+    "moe": true,
+    "active_bytes": 4000000000,
+    "shared_bytes": 3000000000
+   }
+  }
+ ]
+}

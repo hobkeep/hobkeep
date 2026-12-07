@@ -1,0 +1,28 @@
+gpu "NVIDIA GeForce RTX 5060 Ti" budget 14.29 GiB at 448 GB/s; ram budget 25.09 GiB; unified false
+pick chat   qwen3.6-35b-a3b-q4_k_m on gpu+ram-moe, kv f16, 16k ctx, 50 tok/s, score 0.749
+pick coding qwen3.8-27b-iq3_xxs on gpu, kv q8_0, 32k ctx, 24 tok/s, score 0.722
+merged false
+  chat   qwen3.5-2b-q4_k_m        gpu              177 tok/s  ok
+  chat   qwen3.5-4b-q4_k_m        gpu              101 tok/s  ok
+  chat   qwen3.5-9b-q4_k_m        gpu               54 tok/s  ok
+  chat   qwen3.5-9b-q8_0          gpu               33 tok/s  ok
+  chat   gemma4-12b-q4_k_m        gpu               36 tok/s  ok
+  chat   gpt-oss-20b-mxfp4        gpu               99 tok/s  ok
+  chat   qwen3.6-35b-a3b-q4_k_m   gpu+ram-moe       50 tok/s  ok
+  chat   qwen3.6-35b-a3b-q3_k_m   gpu+ram-moe       78 tok/s  ok
+  chat   qwen3.8-27b-iq3_xxs      gpu               24 tok/s  ok
+  chat   qwen3.8-27b-q4_k_m       cpu                2 tok/s  about 2 tok/s, under the 10 tok/s floor for chat
+  chat   qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  chat   flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted
+  coding qwen3.5-2b-q4_k_m        gpu              146 tok/s  ok
+  coding qwen3.5-4b-q4_k_m        gpu               87 tok/s  ok
+  coding qwen3.5-9b-q4_k_m        gpu               50 tok/s  ok
+  coding qwen3.5-9b-q8_0          gpu               32 tok/s  ok
+  coding gemma4-12b-q4_k_m        gpu               31 tok/s  ok
+  coding gpt-oss-20b-mxfp4        gpu               88 tok/s  ok
+  coding qwen3.6-35b-a3b-q4_k_m   gpu+ram-moe       45 tok/s  ok
+  coding qwen3.6-35b-a3b-q3_k_m   gpu+ram-moe       67 tok/s  ok
+  coding qwen3.8-27b-iq3_xxs      gpu               24 tok/s  ok
+  coding qwen3.8-27b-q4_k_m       cpu                1 tok/s  about 1 tok/s, under the 15 tok/s floor for coding
+  coding qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  coding flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted

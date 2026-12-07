@@ -10,6 +10,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -55,6 +56,39 @@ type Model struct {
 	Tasks       []string `json:"tasks"`
 	Licence     Licence  `json:"licence"`
 	Files       []File   `json:"files"`
+	// Fit is what the recommender needs; a model without it is never
+	// recommended (it can still be pulled by id).
+	Fit *Fit `json:"fit,omitempty"`
+}
+
+// Tasks the recommender picks for.
+const (
+	TaskChat   = "chat"
+	TaskCoding = "coding"
+)
+
+// Fit describes a model variant for the recommender. Sizes are measured
+// on the file, never derived from parameter counts.
+type Fit struct {
+	// Family groups the quant variants of one model.
+	Family string `json:"family"`
+	// Quant is the variant's quantisation, as in the file name (Q4_K_M).
+	Quant string `json:"quant"`
+	// Quality is a 0..1 score per task, from third-party indices.
+	Quality map[string]float64 `json:"quality"`
+	// KVBytesPerToken is KV-cache bytes per token of context, by cache
+	// type ("f16", "q8_0"). Hybrid and sliding-window attention make this
+	// a per-model number.
+	KVBytesPerToken map[string]int64 `json:"kv_bytes_per_token"`
+	// MaxContext is the longest context the model supports.
+	MaxContext int64 `json:"max_context"`
+	// MoE marks a mixture-of-experts model. ActiveBytes is what one token
+	// reads of the weights; SharedBytes is the non-expert part (attention,
+	// embeddings, shared experts), which stays on the GPU when the experts
+	// are offloaded to system RAM.
+	MoE         bool  `json:"moe,omitempty"`
+	ActiveBytes int64 `json:"active_bytes,omitempty"`
+	SharedBytes int64 `json:"shared_bytes,omitempty"`
 }
 
 // File is one file of a model.
@@ -128,6 +162,11 @@ func Parse(b []byte) (*Catalog, error) {
 		if m.Name == "" || m.Licence.ID == "" || len(m.Files) == 0 {
 			return nil, fmt.Errorf("catalog: %s: name, licence and files are required", m.ID)
 		}
+		if m.Fit != nil {
+			if err := m.Fit.validate(m.Size()); err != nil {
+				return nil, fmt.Errorf("catalog: %s: fit: %w", m.ID, err)
+			}
+		}
 		for _, f := range m.Files {
 			src, ok := sources[f.Source]
 			if !ok {
@@ -190,4 +229,42 @@ func (m Model) Size() int64 {
 		n += f.Size
 	}
 	return n
+}
+
+var quantRE = regexp.MustCompile(`^[A-Z0-9_]{2,16}$`)
+
+func (f *Fit) validate(size int64) error {
+	if !idRE.MatchString(f.Family) || !quantRE.MatchString(f.Quant) {
+		return errors.New("family and quant are required")
+	}
+	if len(f.Quality) == 0 {
+		return errors.New("quality is required")
+	}
+	for task, q := range f.Quality {
+		if task != TaskChat && task != TaskCoding {
+			return fmt.Errorf("unknown task %q", task)
+		}
+		if !(q > 0 && q <= 1) {
+			return fmt.Errorf("quality %v for %s is not in (0, 1]", q, task)
+		}
+	}
+	if f.KVBytesPerToken["f16"] <= 0 {
+		return errors.New("kv_bytes_per_token.f16 is required")
+	}
+	for k, v := range f.KVBytesPerToken {
+		if (k != "f16" && k != "q8_0") || v <= 0 || v > 64<<20 {
+			return fmt.Errorf("bad kv_bytes_per_token %s: %d", k, v)
+		}
+	}
+	if f.MaxContext < 2048 || f.MaxContext > 1<<24 {
+		return fmt.Errorf("max_context %d out of range", f.MaxContext)
+	}
+	if f.MoE {
+		if f.ActiveBytes <= 0 || f.ActiveBytes > size || f.SharedBytes <= 0 || f.SharedBytes > size {
+			return errors.New("a MoE model needs active_bytes and shared_bytes within its size")
+		}
+	} else if f.ActiveBytes != 0 || f.SharedBytes != 0 {
+		return errors.New("active_bytes and shared_bytes are for MoE models")
+	}
+	return nil
 }

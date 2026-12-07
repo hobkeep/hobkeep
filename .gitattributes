@@ -1,2 +1,3 @@
 # Fixtures are replayed byte-for-byte; never convert line endings.
 internal/hardware/testdata/** -text
+internal/recommend/testdata/** -text

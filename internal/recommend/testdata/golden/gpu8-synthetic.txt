@@ -1,0 +1,28 @@
+gpu "NVIDIA GeForce RTX 4060" budget 6.50 GiB at 272 GB/s; ram budget 26.00 GiB; unified false
+pick chat   qwen3.6-35b-a3b-q4_k_m on gpu+ram-moe, kv f16, 16k ctx, 41 tok/s, score 0.749
+pick coding qwen3.6-35b-a3b-q4_k_m on gpu+ram-moe, kv f16, 32k ctx, 36 tok/s, score 0.710
+merged false
+  chat   qwen3.5-2b-q4_k_m        gpu              107 tok/s  ok
+  chat   qwen3.5-4b-q4_k_m        gpu               61 tok/s  ok
+  chat   qwen3.5-9b-q4_k_m        cpu                5 tok/s  about 5 tok/s, under the 10 tok/s floor for chat
+  chat   qwen3.5-9b-q8_0          cpu                3 tok/s  about 3 tok/s, under the 10 tok/s floor for chat
+  chat   gemma4-12b-q4_k_m        cpu                3 tok/s  about 3 tok/s, under the 10 tok/s floor for chat
+  chat   gpt-oss-20b-mxfp4        gpu+ram-moe       22 tok/s  ok
+  chat   qwen3.6-35b-a3b-q4_k_m   gpu+ram-moe       41 tok/s  ok
+  chat   qwen3.6-35b-a3b-q3_k_m   gpu+ram-moe       59 tok/s  ok
+  chat   qwen3.8-27b-iq3_xxs      cpu                2 tok/s  about 2 tok/s, under the 10 tok/s floor for chat
+  chat   qwen3.8-27b-q4_k_m       cpu                2 tok/s  about 2 tok/s, under the 10 tok/s floor for chat
+  chat   qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  chat   flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted
+  coding qwen3.5-2b-q4_k_m        gpu               88 tok/s  ok
+  coding qwen3.5-4b-q4_k_m        gpu               53 tok/s  ok
+  coding qwen3.5-9b-q4_k_m        cpu                4 tok/s  about 4 tok/s, under the 15 tok/s floor for coding
+  coding qwen3.5-9b-q8_0          cpu                3 tok/s  about 3 tok/s, under the 15 tok/s floor for coding
+  coding gemma4-12b-q4_k_m        cpu                3 tok/s  about 3 tok/s, under the 15 tok/s floor for coding
+  coding gpt-oss-20b-mxfp4        gpu+ram-moe       21 tok/s  ok
+  coding qwen3.6-35b-a3b-q4_k_m   gpu+ram-moe       36 tok/s  ok
+  coding qwen3.6-35b-a3b-q3_k_m   gpu+ram-moe       50 tok/s  ok
+  coding qwen3.8-27b-iq3_xxs      cpu                2 tok/s  about 2 tok/s, under the 15 tok/s floor for coding
+  coding qwen3.8-27b-q4_k_m       cpu                1 tok/s  about 1 tok/s, under the 15 tok/s floor for coding
+  coding qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  coding flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted

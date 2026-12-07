@@ -1,0 +1,29 @@
+gpu "" budget 0.00 GiB at 0 GB/s; ram budget 9.55 GiB; unified false
+pick chat   qwen3.5-4b-q4_k_m on cpu, kv f16, 16k ctx, 9 tok/s, score 0.528
+pick coding qwen3.5-4b-q4_k_m on cpu, kv f16, 32k ctx, 8 tok/s, score 0.461
+merged false
+  chat   qwen3.5-2b-q4_k_m        cpu               16 tok/s  ok
+  chat   qwen3.5-4b-q4_k_m        cpu                9 tok/s  ok
+  chat   qwen3.5-9b-q4_k_m        cpu                5 tok/s  about 5 tok/s, under the 5 tok/s floor for chat
+  chat   qwen3.5-9b-q8_0          won't run          0 tok/s  does not fit in memory
+  chat   gemma4-12b-q4_k_m        cpu                4 tok/s  about 4 tok/s, under the 5 tok/s floor for chat
+  chat   gpt-oss-20b-mxfp4        won't run          0 tok/s  does not fit in memory
+  chat   qwen3.6-35b-a3b-q4_k_m   won't run          0 tok/s  does not fit in memory
+  chat   qwen3.6-35b-a3b-q3_k_m   won't run          0 tok/s  does not fit in memory
+  chat   qwen3.8-27b-iq3_xxs      won't run          0 tok/s  does not fit in memory
+  chat   qwen3.8-27b-q4_k_m       won't run          0 tok/s  does not fit in memory
+  chat   qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  chat   flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted
+  coding qwen3.5-2b-q4_k_m        cpu               13 tok/s  ok
+  coding qwen3.5-4b-q4_k_m        cpu                8 tok/s  ok
+  coding qwen3.5-9b-q4_k_m        cpu                4 tok/s  about 4 tok/s, under the 5 tok/s floor for coding
+  coding qwen3.5-9b-q8_0          won't run          0 tok/s  does not fit in memory
+  coding gemma4-12b-q4_k_m        won't run          0 tok/s  does not fit in memory
+  coding gpt-oss-20b-mxfp4        won't run          0 tok/s  does not fit in memory
+  coding qwen3.6-35b-a3b-q4_k_m   won't run          0 tok/s  does not fit in memory
+  coding qwen3.6-35b-a3b-q3_k_m   won't run          0 tok/s  does not fit in memory
+  coding qwen3.8-27b-iq3_xxs      won't run          0 tok/s  does not fit in memory
+  coding qwen3.8-27b-q4_k_m       won't run          0 tok/s  does not fit in memory
+  coding qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  coding flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted
+note: no usable GPU: models run on the CPU, bandwidth-bound

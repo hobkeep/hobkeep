@@ -14,7 +14,9 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/client"
+	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
 )
 
@@ -38,8 +40,16 @@ func stackServer(t *testing.T) (*Server, *client.Client, string) {
 			fmt.Fprintf(o.Out, "Preparing %s\nStarting on port %d", o.Root, o.Port)
 			return &stack.UpResult{ChatURL: "http://chat", APIURL: "http://api", Models: []string{"m"}}, nil
 		},
-		down:   func(context.Context, stack.Docker, string) error { return nil },
-		status: func(context.Context, stack.Docker) ([]stack.ServiceStatus, error) { return nil, nil },
+		down:    func(context.Context, stack.Docker, string) error { return nil },
+		status:  func(context.Context, stack.Docker) ([]stack.ServiceStatus, error) { return nil, nil },
+		catalog: catalog.Load,
+		pull: func(_ context.Context, r string, _ *catalog.Catalog, id string, o models.PullOptions) (*models.Result, error) {
+			if r != root {
+				return nil, fmt.Errorf("root %s", r)
+			}
+			o.Progress(id + " 50%")
+			return &models.Result{Model: id, Files: []string{"f.gguf"}}, nil
+		},
 	}
 	sock := filepath.Join(shortTempDir(t), "engine.sock")
 	ln, err := Listen(sock)
@@ -162,5 +172,60 @@ func TestRequestBodyRules(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, api.PathStackUp, nil))
 	if rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
 		t.Errorf("GET up: %d", rec.Code)
+	}
+}
+
+func TestModelsEndpoints(t *testing.T) {
+	s, c, root := stackServer(t)
+	ctx := context.Background()
+	if err := os.MkdirAll(filepath.Join(root, "models"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "models", "stories15M-q4_0.gguf"), []byte("GGUF"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.Models(ctx)
+	if err != nil || len(list.Catalog) == 0 || len(list.Installed) != 1 || list.Installed[0] != "stories15M-q4_0.gguf" {
+		t.Fatalf("list %+v %v", list, err)
+	}
+
+	var lines []string
+	res, err := c.ModelsPull(ctx, api.ModelsPullRequest{ID: "stories15m-q4_0"}, func(l string) { lines = append(lines, l) })
+	if err != nil || res.Model != "stories15m-q4_0" || len(lines) != 1 || lines[0] != "stories15m-q4_0 50%" {
+		t.Fatalf("pull %+v %q %v", res, lines, err)
+	}
+	if _, err := c.ModelsPull(ctx, api.ModelsPullRequest{ID: "../../etc/passwd"}, nil); err == nil || !strings.Contains(err.Error(), "404") {
+		t.Fatalf("unknown id: %v", err)
+	}
+
+	s.stack.pull = func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error) {
+		return nil, models.ErrLicence
+	}
+	if _, err := c.ModelsPull(ctx, api.ModelsPullRequest{ID: "stories15m-q4_0"}, nil); err == nil || !strings.Contains(err.Error(), "licence") {
+		t.Fatalf("licence: %v", err)
+	}
+}
+
+func TestModelsPullBusy(t *testing.T) {
+	s, c, _ := stackServer(t)
+	release := make(chan struct{})
+	started := make(chan struct{})
+	s.stack.pull = func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error) {
+		close(started)
+		<-release
+		return &models.Result{}, nil
+	}
+	errc := make(chan error, 1)
+	go func() {
+		_, err := c.ModelsPull(context.Background(), api.ModelsPullRequest{ID: "stories15m-q4_0"}, nil)
+		errc <- err
+	}()
+	<-started
+	if _, err := c.ModelsPull(context.Background(), api.ModelsPullRequest{ID: "stories15m-q4_0"}, nil); err == nil || !strings.Contains(err.Error(), "409") {
+		t.Fatalf("second pull: %v", err)
+	}
+	close(release)
+	if err := <-errc; err != nil {
+		t.Fatal(err)
 	}
 }

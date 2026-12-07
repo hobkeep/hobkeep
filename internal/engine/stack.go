@@ -16,8 +16,10 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/dockercli"
 	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
 )
 
@@ -32,6 +34,11 @@ type stackDeps struct {
 
 	// busy serialises up and down: one at a time, a second gets 409.
 	busy sync.Mutex
+	// pulling serialises model downloads.
+	pulling sync.Mutex
+	// catalog and pull are the model catalog and downloader.
+	catalog func() (*catalog.Catalog, error)
+	pull    func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error)
 }
 
 func defaultStackDeps() *stackDeps {
@@ -42,6 +49,8 @@ func defaultStackDeps() *stackDeps {
 		up:         stack.Up,
 		down:       stack.Down,
 		status:     stack.Status,
+		catalog:    catalog.Load,
+		pull:       models.Pull,
 	}
 }
 
@@ -49,6 +58,8 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+api.PathStackUp, s.handleUp)
 	mux.HandleFunc("POST "+api.PathStackDown, s.handleDown)
 	mux.HandleFunc("GET "+api.PathStackStatus, s.handleStatus)
+	mux.HandleFunc("GET "+api.PathModels, s.handleModels)
+	mux.HandleFunc("POST "+api.PathModelsPull, s.handleModelsPull)
 	mux.HandleFunc("GET "+api.PathKeys, s.handleKeysList)
 	mux.HandleFunc("POST "+api.PathKeys, s.handleKeysCreate)
 	mux.HandleFunc("POST "+api.PathKeys+"/{ref}/revoke", s.handleKeysRevoke)
@@ -126,7 +137,7 @@ func (s *Server) handleUp(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	ev := &eventWriter{w: w, rc: rc}
+	ev := &eventWriter{w: w, rc: rc, line: func(l string) any { return api.StackEvent{Progress: l} }}
 
 	// The stack outlives the request: a client that disconnects does not
 	// leave a half-started stack behind.
@@ -143,12 +154,13 @@ func (s *Server) handleUp(w http.ResponseWriter, r *http.Request) {
 	ev.send(api.StackEvent{Result: res})
 }
 
-// eventWriter turns Up's progress output into StackEvent lines.
+// eventWriter turns progress output into NDJSON event lines.
 type eventWriter struct {
-	mu  sync.Mutex
-	w   io.Writer
-	rc  *http.ResponseController
-	buf []byte
+	mu   sync.Mutex
+	w    io.Writer
+	rc   *http.ResponseController
+	buf  []byte
+	line func(string) any // wraps one progress line as an event
 }
 
 func (e *eventWriter) Write(p []byte) (int, error) {
@@ -160,7 +172,7 @@ func (e *eventWriter) Write(p []byte) (int, error) {
 		if i < 0 {
 			break
 		}
-		e.sendLocked(api.StackEvent{Progress: string(e.buf[:i])})
+		e.sendLocked(e.line(string(e.buf[:i])))
 		e.buf = e.buf[i+1:]
 	}
 	return len(p), nil
@@ -170,18 +182,18 @@ func (e *eventWriter) flushPartial() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if len(e.buf) > 0 {
-		e.sendLocked(api.StackEvent{Progress: string(e.buf)})
+		e.sendLocked(e.line(string(e.buf)))
 		e.buf = nil
 	}
 }
 
-func (e *eventWriter) send(ev api.StackEvent) {
+func (e *eventWriter) send(ev any) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.sendLocked(ev)
 }
 
-func (e *eventWriter) sendLocked(ev api.StackEvent) {
+func (e *eventWriter) sendLocked(ev any) {
 	b, err := json.Marshal(ev)
 	if err != nil {
 		return
@@ -331,4 +343,66 @@ func (s *Server) handleKeysRotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, api.NewKeyResponse{Key: tok.String(), Record: rec})
+}
+
+func (s *Server) handleModels(w http.ResponseWriter, _ *http.Request) {
+	cat, err := s.stack.catalog()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	resp := api.ModelsResponse{Installed: []string{}, Catalog: cat.Models}
+	if root, err := s.stack.home(); err == nil {
+		if ms, err := stack.ScanModels(home.At(root).Models); err == nil {
+			for _, m := range ms {
+				resp.Installed = append(resp.Installed, m.File)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
+	var req api.ModelsPullRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	cat, err := s.stack.catalog()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	if _, ok := cat.Model(req.ID); !ok {
+		writeJSON(w, http.StatusNotFound, api.ErrorResponse{Error: fmt.Sprintf("no model %q in the catalog", req.ID)})
+		return
+	}
+	if !s.stack.pulling.TryLock() {
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "another download is in progress"})
+		return
+	}
+	defer s.stack.pulling.Unlock()
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+	h := w.Header()
+	h.Set("Content-Type", "application/x-ndjson")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	ev := &eventWriter{w: w, rc: rc, line: func(l string) any { return api.ModelsEvent{Progress: l} }}
+	// A download stops with its client: a partial file stays and resumes
+	// on the next pull.
+	res, err := s.stack.pull(r.Context(), root, cat, req.ID, models.PullOptions{
+		AcceptLicence: req.AcceptLicence,
+		Progress:      func(l string) { _, _ = ev.Write([]byte(l + "\n")) },
+	})
+	if err != nil {
+		ev.send(api.ModelsEvent{Error: err.Error()})
+		return
+	}
+	ev.send(api.ModelsEvent{Result: res})
 }

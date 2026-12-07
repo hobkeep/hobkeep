@@ -71,12 +71,13 @@ hk up --port "$port" 2>&1 | tee "$RUNNER_TEMP/up1.txt"
 grep -q "Password:" "$RUNNER_TEMP/up1.txt" || fail "first up printed no admin password"
 pgrep -u "$USER" -af 'docker compose|llama-swap|open-webui' && fail "stack processes run as $USER"
 
-step "add the test model as _hobkeep (verified downloads land in #5)"
+step "pull the test model through the service (verified download, no sudo)"
 model=stories15M-q4_0
-curl -fsSL -o "$RUNNER_TEMP/$model.gguf" \
-  "https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories15M-q4_0.gguf"
-echo "66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739  $RUNNER_TEMP/$model.gguf" | sha256sum -c -
-sudo install -o _hobkeep -g _hobkeep -m 0600 "$RUNNER_TEMP/$model.gguf" "/var/lib/hobkeep/data/models/$model.gguf"
+hk models pull stories15m-q4_0
+s=$(sudo stat -c "%U %a" "/var/lib/hobkeep/data/models/$model.gguf"); [ "$s" = "_hobkeep 600" ] || fail "model file: $s"
+echo "66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739  /var/lib/hobkeep/data/models/$model.gguf" | sudo sha256sum -c -
+sudo sh -c 'cat /var/lib/hobkeep/data/logs/egress/egress-downloader-*.jsonl' | tee /dev/stderr | grep -q '"dest":"huggingface.co"' || fail "the download is not in the egress log"
+hk models list
 hk up --port "$port"
 
 step "a per-app key through the service, and a chat completion through the edge"

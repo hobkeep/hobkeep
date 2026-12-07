@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "note": "Starter catalog embedded in the binary. The full catalog, with hardware fit data, arrives in the signed data bundle.",
+  "sources": [
+    {
+      "id": "huggingface",
+      "base": "https://huggingface.co",
+      "hosts": ["huggingface.co", "*.hf.co"]
+    }
+  ],
+  "models": [
+    {
+      "id": "stories15m-q4_0",
+      "name": "TinyStories 15M (Q4_0)",
+      "description": "A 19 MB story model for smoke tests. Not useful for chat.",
+      "tasks": ["test"],
+      "licence": {"id": "MIT", "url": "https://huggingface.co/ggml-org/models", "requires_acceptance": false},
+      "files": [
+        {
+          "name": "stories15M-q4_0.gguf",
+          "source": "huggingface",
+          "repo": "ggml-org/models",
+          "revision": "499bc8821c6b12b4e53c5bffcb21ec206f212d81",
+          "path": "tinyllamas/stories15M-q4_0.gguf",
+          "sha256": "66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739",
+          "size": 19077344
+        }
+      ]
+    }
+  ]
+}

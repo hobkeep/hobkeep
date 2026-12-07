@@ -7,6 +7,8 @@ package api
 import (
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/buildinfo"
+	"github.com/hobkeep/hobkeep/internal/catalog"
+	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
 )
 
@@ -23,6 +25,8 @@ const (
 	PathStackDown   = "/" + Version + "/stack/down"   // POST
 	PathStackStatus = "/" + Version + "/stack/status" // GET, []stack.ServiceStatus
 	PathKeys        = "/" + Version + "/keys"         // GET list, POST create
+	PathModels      = "/" + Version + "/models"       // GET, ModelsResponse
+	PathModelsPull  = "/" + Version + "/models/pull"  // POST, streams ModelsEvent lines
 	// PathKeys + "/{ref}/revoke" and "/{ref}/rotate" (POST).
 )
 
@@ -83,4 +87,23 @@ type HealthResponse struct {
 // ErrorResponse is the body of every non-2xx response.
 type ErrorResponse struct {
 	Error string `json:"error"`
+}
+
+// ModelsResponse is returned by GET /v1/models.
+type ModelsResponse struct {
+	Installed []string        `json:"installed"` // file names in the models folder
+	Catalog   []catalog.Model `json:"catalog"`
+}
+
+// ModelsPullRequest is the body of POST /v1/models/pull.
+type ModelsPullRequest struct {
+	ID            string `json:"id"`
+	AcceptLicence bool   `json:"accept_licence,omitempty"`
+}
+
+// ModelsEvent is one line of the /v1/models/pull stream.
+type ModelsEvent struct {
+	Progress string         `json:"progress,omitempty"`
+	Result   *models.Result `json:"result,omitempty"`
+	Error    string         `json:"error,omitempty"`
 }

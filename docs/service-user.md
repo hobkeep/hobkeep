@@ -74,11 +74,14 @@ hobkeep directory as `_hobkeep` (with its Docker still running), then reverses
 every step newest first. If any step fails, the manifest is kept and the
 command can be run again. Downloaded models in `/var/lib/hobkeep` are deleted.
 
+## Models
+
+`hobkeep models pull ID` asks the engine to download a catalog model, so it
+needs no root and the file is owned by `_hobkeep`. See
+[downloads.md](downloads.md).
+
 ## Not yet
 
-- Adding a model needs root for now (`sudo install -o _hobkeep ...` into
-  `/var/lib/hobkeep/data/models`); verified downloads by the engine (#5)
-  replace that.
 - `hobkeep egress watch` reads the log directly, so under the service it
   needs an engine endpoint too.
 - macOS (v0.2) and Windows/WSL2 (#18).

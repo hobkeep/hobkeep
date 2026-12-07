@@ -17,6 +17,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/hardware"
+	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
 )
 
@@ -199,4 +200,40 @@ func (c *Client) KeysRotate(ctx context.Context, ref string, grace time.Duration
 	err := c.post(ctx, c.http, api.PathKeys+"/"+url.PathEscape(ref)+"/rotate",
 		api.KeyRotateRequest{GraceSeconds: int64(grace / time.Second)}, &out)
 	return out, err
+}
+
+// Models lists installed files and the catalog.
+func (c *Client) Models(ctx context.Context) (api.ModelsResponse, error) {
+	var out api.ModelsResponse
+	err := c.get(ctx, api.PathModels, &out)
+	return out, err
+}
+
+// ModelsPull downloads a catalog model, calling progress with each line.
+func (c *Client) ModelsPull(ctx context.Context, req api.ModelsPullRequest, progress func(string)) (*models.Result, error) {
+	resp, err := c.send(ctx, c.long, http.MethodPost, api.PathModelsPull, req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var ev api.ModelsEvent
+		if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
+			return nil, fmt.Errorf("engine: bad progress line: %w", err)
+		}
+		switch {
+		case ev.Error != "":
+			return nil, fmt.Errorf("engine: %s", ev.Error)
+		case ev.Result != nil:
+			return ev.Result, nil
+		case progress != nil:
+			progress(ev.Progress)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("engine: stream ended without a result")
 }

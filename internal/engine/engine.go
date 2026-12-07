@@ -27,11 +27,12 @@ type Server struct {
 	http *http.Server
 	// hardware is the detection source; tests replace it with fixtures.
 	hardware hardware.Sources
+	stack    *stackDeps
 }
 
 // New returns an engine API server reporting the given build info.
 func New(info buildinfo.Info) *Server {
-	s := &Server{info: info, hardware: hardware.DefaultSources()}
+	s := &Server{info: info, hardware: hardware.DefaultSources(), stack: defaultStackDeps()}
 	s.http = &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -57,6 +58,7 @@ func (s *Server) Handler() http.Handler {
 		defer cancel()
 		writeJSON(w, http.StatusOK, hardware.Detect(ctx, s.hardware))
 	}))
+	s.routeStack(mux)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, api.ErrorResponse{Error: "not found"})
 	})

@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/home"
 )
@@ -29,7 +30,7 @@ var keyStore = func() (*apikey.Store, error) {
 	return apikey.NewStore(home.At(dir).EdgeKeys()), nil
 }
 
-func newKeysCmd() *cobra.Command {
+func newKeysCmd(o *options) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "keys",
 		Short: "Manage per-app API keys for the local API",
@@ -40,11 +41,11 @@ func newKeysCmd() *cobra.Command {
 			"Revocation takes effect within a second, with no restart.",
 		Args: cobra.NoArgs,
 	}
-	cmd.AddCommand(newKeysCreateCmd(), newKeysListCmd(), newKeysRevokeCmd(), newKeysRotateCmd())
+	cmd.AddCommand(newKeysCreateCmd(o), newKeysListCmd(o), newKeysRevokeCmd(o), newKeysRotateCmd(o))
 	return cmd
 }
 
-func newKeysCreateCmd() *cobra.Command {
+func newKeysCreateCmd(g *options) *cobra.Command {
 	var (
 		o       apikey.CreateOptions
 		expires string
@@ -60,6 +61,16 @@ func newKeysCreateCmd() *cobra.Command {
 				return err
 			}
 			o.TTL = ttl
+			if c, ok := g.service(); ok {
+				res, err := c.KeysCreate(cmd.Context(), api.KeyCreateRequest{
+					Label: o.Label, Models: o.Models, Routes: o.Routes,
+					RatePerMin: o.RatePerMin, TTLSeconds: int64(ttl / time.Second),
+				})
+				if err != nil {
+					return err
+				}
+				return printNewKey(cmd, res.Key, res.Record, asJSON)
+			}
 			st, err := keyStore()
 			if err != nil {
 				return err
@@ -68,7 +79,7 @@ func newKeysCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printNewKey(cmd, tok, rec, asJSON)
+			return printNewKey(cmd, tok.String(), rec, asJSON)
 		},
 	}
 	f := cmd.Flags()
@@ -82,20 +93,28 @@ func newKeysCreateCmd() *cobra.Command {
 	return cmd
 }
 
-func newKeysListCmd() *cobra.Command {
+func newKeysListCmd(g *options) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List keys (never the secrets)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			st, err := keyStore()
-			if err != nil {
-				return err
-			}
-			recs, err := st.List()
-			if err != nil {
-				return err
+			var recs []apikey.Record
+			if c, ok := g.service(); ok {
+				r, err := c.KeysList(cmd.Context())
+				if err != nil {
+					return err
+				}
+				recs = r
+			} else {
+				st, err := keyStore()
+				if err != nil {
+					return err
+				}
+				if recs, err = st.List(); err != nil {
+					return err
+				}
 			}
 			if asJSON {
 				if recs == nil {
@@ -110,19 +129,27 @@ func newKeysListCmd() *cobra.Command {
 	return cmd
 }
 
-func newKeysRevokeCmd() *cobra.Command {
+func newKeysRevokeCmd(g *options) *cobra.Command {
 	return &cobra.Command{
 		Use:   "revoke ID|LABEL",
 		Short: "Revoke a key; it stops working within a second",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			st, err := keyStore()
-			if err != nil {
-				return err
-			}
-			rec, err := st.Revoke(args[0])
-			if err != nil {
-				return err
+			var rec apikey.Record
+			if c, ok := g.service(); ok {
+				r, err := c.KeysRevoke(cmd.Context(), args[0])
+				if err != nil {
+					return err
+				}
+				rec = r
+			} else {
+				st, err := keyStore()
+				if err != nil {
+					return err
+				}
+				if rec, err = st.Revoke(args[0]); err != nil {
+					return err
+				}
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Revoked %s (%s).\n", rec.ID, rec.Label)
 			return nil
@@ -130,7 +157,7 @@ func newKeysRevokeCmd() *cobra.Command {
 	}
 }
 
-func newKeysRotateCmd() *cobra.Command {
+func newKeysRotateCmd(g *options) *cobra.Command {
 	var (
 		grace  time.Duration
 		asJSON bool
@@ -145,6 +172,13 @@ func newKeysRotateCmd() *cobra.Command {
 			if grace < 0 {
 				return errors.New("--grace must not be negative")
 			}
+			if c, ok := g.service(); ok {
+				res, err := c.KeysRotate(cmd.Context(), args[0], grace)
+				if err != nil {
+					return err
+				}
+				return printNewKey(cmd, res.Key, res.Record, asJSON)
+			}
 			st, err := keyStore()
 			if err != nil {
 				return err
@@ -153,7 +187,7 @@ func newKeysRotateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return printNewKey(cmd, tok, rec, asJSON)
+			return printNewKey(cmd, tok.String(), rec, asJSON)
 		},
 	}
 	cmd.Flags().DurationVar(&grace, "grace", 0, "how long the old key keeps working, e.g. 1h")
@@ -161,15 +195,15 @@ func newKeysRotateCmd() *cobra.Command {
 	return cmd
 }
 
-func printNewKey(cmd *cobra.Command, tok apikey.Token, rec apikey.Record, asJSON bool) error {
+func printNewKey(cmd *cobra.Command, key string, rec apikey.Record, asJSON bool) error {
 	out := cmd.OutOrStdout()
 	if asJSON {
 		return writeJSON(out, struct {
 			Key string `json:"key"`
 			apikey.Record
-		}{tok.String(), rec})
+		}{key, rec})
 	}
-	fmt.Fprintln(out, tok.String())
+	fmt.Fprintln(out, key)
 	w := cmd.ErrOrStderr()
 	fmt.Fprintf(w, "\nKey %s for %q. Models: %s. Routes: %s. Rate: %d/min.\n",
 		rec.ID, rec.Label, strings.Join(rec.Models, ","), strings.Join(rec.Routes, ","), rec.RatePerMin)

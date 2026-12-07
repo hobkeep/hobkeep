@@ -38,6 +38,24 @@ func (o *options) client() (*client.Client, error) {
 	return client.New(p), nil
 }
 
+// service returns a client for the system service's engine when hobkeep
+// runs as one (Linux, after `hobkeep system install`), or when a socket is
+// named with --socket or $HOBKEEP_SOCKET. Otherwise the stack commands run
+// in this process, as the calling user.
+func (o *options) service() (*client.Client, bool) {
+	if o.socket == "" && os.Getenv(paths.EnvSocket) == "" {
+		fi, err := os.Lstat(paths.SystemSocket)
+		if err != nil || fi.Mode()&os.ModeSocket == 0 {
+			return nil, false
+		}
+	}
+	c, err := o.client()
+	if err != nil {
+		return nil, false
+	}
+	return c, true
+}
+
 // NewRootCmd builds the hobkeep command tree.
 func NewRootCmd(info buildinfo.Info) *cobra.Command {
 	o := &options{info: info}
@@ -63,7 +81,7 @@ func NewRootCmd(info buildinfo.Info) *cobra.Command {
 	root.PersistentFlags().StringVar(&o.socket, "socket", "",
 		"path to the engine socket (default: per-user runtime dir; env "+paths.EnvSocket+")")
 
-	root.AddCommand(newVersionCmd(o), newUpCmd(), newDownCmd(), newStatusCmd(), newHardwareCmd(o), newKeysCmd(), newEgressCmd(), newUninstallCmd(), newEngineCmd(o), newEdgeCmd(), newDNSCmd(), newSystemCmd())
+	root.AddCommand(newVersionCmd(o), newUpCmd(o), newDownCmd(o), newStatusCmd(o), newHardwareCmd(o), newKeysCmd(o), newEgressCmd(), newUninstallCmd(), newEngineCmd(o), newEdgeCmd(), newDNSCmd(), newSystemCmd())
 	return root
 }
 

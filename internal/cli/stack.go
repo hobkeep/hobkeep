@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/dockercli"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/stack"
@@ -17,7 +18,7 @@ import (
 // stackDocker is replaced in tests.
 var stackDocker = func(ctx context.Context) (stack.Docker, error) { return dockercli.Find(ctx) }
 
-func newUpCmd() *cobra.Command {
+func newUpCmd(o *options) *cobra.Command {
 	var (
 		port   int
 		subnet string
@@ -32,33 +33,44 @@ func newUpCmd() *cobra.Command {
 			"internet. Models are the .gguf files in the models folder.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			root, err := home.Default()
-			if err != nil {
-				return err
-			}
 			pfx, err := netip.ParsePrefix(subnet)
 			if err != nil {
 				return fmt.Errorf("--subnet: %w", err)
 			}
-			d, err := stackDocker(cmd.Context())
-			if err != nil {
-				return err
-			}
-			exe, err := os.Executable()
-			if err != nil {
-				return err
-			}
-			res, err := stack.Up(cmd.Context(), stack.Options{
-				Root: root, Port: port, Subnet: pfx, AdminEmail: email,
-				Docker: d, Executable: exe, Out: cmd.ErrOrStderr(),
-			})
-			if err != nil {
-				return err
+			var res *stack.UpResult
+			modelsDir := "the models folder"
+			if c, ok := o.service(); ok {
+				res, err = c.StackUp(cmd.Context(), api.StackUpRequest{Port: port, Subnet: pfx.String(), AdminEmail: email},
+					func(line string) { fmt.Fprintln(cmd.ErrOrStderr(), line) })
+				if err != nil {
+					return err
+				}
+			} else {
+				root, err := home.Default()
+				if err != nil {
+					return err
+				}
+				modelsDir = home.At(root).Models
+				d, err := stackDocker(cmd.Context())
+				if err != nil {
+					return err
+				}
+				exe, err := os.Executable()
+				if err != nil {
+					return err
+				}
+				res, err = stack.Up(cmd.Context(), stack.Options{
+					Root: root, Port: port, Subnet: pfx, AdminEmail: email,
+					Docker: d, Executable: exe, Out: cmd.ErrOrStderr(),
+				})
+				if err != nil {
+					return err
+				}
 			}
 			w := cmd.OutOrStdout()
 			fmt.Fprintf(w, "\nhobkeep is up.\n  Chat: %s\n  API:  %s  (create a key: hobkeep keys create --label NAME)\n", res.ChatURL, res.APIURL)
 			if len(res.Models) == 0 {
-				fmt.Fprintf(w, "  No models yet: put a .gguf file in %s and run hobkeep up again.\n", home.At(root).Models)
+				fmt.Fprintf(w, "  No models yet: put a .gguf file in %s and run hobkeep up again.\n", modelsDir)
 			} else {
 				fmt.Fprintf(w, "  Models: %v\n", res.Models)
 			}
@@ -74,12 +86,19 @@ func newUpCmd() *cobra.Command {
 	return cmd
 }
 
-func newDownCmd() *cobra.Command {
+func newDownCmd(o *options) *cobra.Command {
 	return &cobra.Command{
 		Use:   "down",
 		Short: "Stop the stack (config, data and models are kept)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if c, ok := o.service(); ok {
+				if err := c.StackDown(cmd.Context()); err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "hobkeep is down.")
+				return nil
+			}
 			root, err := home.Default()
 			if err != nil {
 				return err
@@ -97,20 +116,28 @@ func newDownCmd() *cobra.Command {
 	}
 }
 
-func newStatusCmd() *cobra.Command {
+func newStatusCmd(o *options) *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show the stack's containers",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			d, err := stackDocker(cmd.Context())
-			if err != nil {
-				return err
-			}
-			rows, err := stack.Status(cmd.Context(), d)
-			if err != nil {
-				return err
+			var rows []stack.ServiceStatus
+			if c, ok := o.service(); ok {
+				r, err := c.StackStatus(cmd.Context())
+				if err != nil {
+					return err
+				}
+				rows = r
+			} else {
+				d, err := stackDocker(cmd.Context())
+				if err != nil {
+					return err
+				}
+				if rows, err = stack.Status(cmd.Context(), d); err != nil {
+					return err
+				}
 			}
 			if asJSON {
 				if rows == nil {

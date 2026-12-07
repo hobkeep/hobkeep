@@ -2,16 +2,22 @@
 package client
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/api"
+	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/hardware"
+	"github.com/hobkeep/hobkeep/internal/stack"
 )
 
 // baseURL is a placeholder host: every request is dialed to the Unix socket.
@@ -22,6 +28,9 @@ const maxResponseBytes = 1 << 20
 // Client talks to the engine over its Unix domain socket.
 type Client struct {
 	http *http.Client
+	// long has no overall timeout, for hobkeep up; the caller's context
+	// bounds it.
+	long *http.Client
 }
 
 // New returns a client for the engine listening on socketPath.
@@ -36,7 +45,10 @@ func New(socketPath string) *Client {
 		IdleConnTimeout:    30 * time.Second,
 		DisableCompression: true,
 	}
-	return &Client{http: &http.Client{Transport: tr, Timeout: 30 * time.Second}}
+	return &Client{
+		http: &http.Client{Transport: tr, Timeout: 30 * time.Second},
+		long: &http.Client{Transport: tr},
+	}
 }
 
 // Version returns the engine's version information.
@@ -61,27 +73,130 @@ func (c *Client) Health(ctx context.Context) (api.HealthResponse, error) {
 }
 
 func (c *Client) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+path, nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
+	return c.do(ctx, c.http, http.MethodGet, path, nil, out)
+}
+
+func (c *Client) post(ctx context.Context, hc *http.Client, path string, in, out any) error {
+	return c.do(ctx, hc, http.MethodPost, path, in, out)
+}
+
+func (c *Client) do(ctx context.Context, hc *http.Client, method, path string, in, out any) error {
+	resp, err := c.send(ctx, hc, method, path, in)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	body := io.LimitReader(resp.Body, maxResponseBytes)
-	if resp.StatusCode != http.StatusOK {
-		var e api.ErrorResponse
-		if json.NewDecoder(body).Decode(&e) == nil && e.Error != "" {
-			return fmt.Errorf("engine: %s (HTTP %d)", e.Error, resp.StatusCode)
-		}
-		return fmt.Errorf("engine: unexpected HTTP %d", resp.StatusCode)
-	}
-	if err := json.NewDecoder(body).Decode(out); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(out); err != nil {
 		return fmt.Errorf("engine: decode %s: %w", path, err)
 	}
 	return nil
+}
+
+// send makes a request and returns the response if it is 2xx, or the
+// engine's error otherwise.
+func (c *Client) send(ctx context.Context, hc *http.Client, method, path string, in any) (*http.Response, error) {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return resp, nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return nil, readError(resp)
+}
+
+func readError(resp *http.Response) error {
+	var e api.ErrorResponse
+	if json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&e) == nil && e.Error != "" {
+		return fmt.Errorf("engine: %s (HTTP %d)", e.Error, resp.StatusCode)
+	}
+	return fmt.Errorf("engine: unexpected HTTP %d", resp.StatusCode)
+}
+
+// StackUp starts the stack and calls progress with each line of output.
+func (c *Client) StackUp(ctx context.Context, req api.StackUpRequest, progress func(string)) (*stack.UpResult, error) {
+	resp, err := c.send(ctx, c.long, http.MethodPost, api.PathStackUp, req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var ev api.StackEvent
+		if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
+			return nil, fmt.Errorf("engine: bad progress line: %w", err)
+		}
+		switch {
+		case ev.Error != "":
+			return nil, fmt.Errorf("engine: %s", ev.Error)
+		case ev.Result != nil:
+			return ev.Result, nil
+		case progress != nil:
+			progress(ev.Progress)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return nil, errors.New("engine: stream ended without a result")
+}
+
+// StackDown stops the stack.
+func (c *Client) StackDown(ctx context.Context) error {
+	var out api.StackDownResponse
+	return c.post(ctx, c.long, api.PathStackDown, struct{}{}, &out)
+}
+
+// StackStatus lists the stack's containers.
+func (c *Client) StackStatus(ctx context.Context) ([]stack.ServiceStatus, error) {
+	var out []stack.ServiceStatus
+	err := c.get(ctx, api.PathStackStatus, &out)
+	return out, err
+}
+
+// KeysList lists API key records.
+func (c *Client) KeysList(ctx context.Context) ([]apikey.Record, error) {
+	var out []apikey.Record
+	err := c.get(ctx, api.PathKeys, &out)
+	return out, err
+}
+
+// KeysCreate creates a key.
+func (c *Client) KeysCreate(ctx context.Context, req api.KeyCreateRequest) (api.NewKeyResponse, error) {
+	var out api.NewKeyResponse
+	err := c.post(ctx, c.http, api.PathKeys, req, &out)
+	return out, err
+}
+
+// KeysRevoke revokes a key by id or label.
+func (c *Client) KeysRevoke(ctx context.Context, ref string) (apikey.Record, error) {
+	var out apikey.Record
+	err := c.post(ctx, c.http, api.PathKeys+"/"+url.PathEscape(ref)+"/revoke", struct{}{}, &out)
+	return out, err
+}
+
+// KeysRotate replaces a key.
+func (c *Client) KeysRotate(ctx context.Context, ref string, grace time.Duration) (api.NewKeyResponse, error) {
+	var out api.NewKeyResponse
+	err := c.post(ctx, c.http, api.PathKeys+"/"+url.PathEscape(ref)+"/rotate",
+		api.KeyRotateRequest{GraceSeconds: int64(grace / time.Second)}, &out)
+	return out, err
 }

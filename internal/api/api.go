@@ -4,7 +4,11 @@
 // directory with 0700 permissions; it never binds a TCP port.
 package api
 
-import "github.com/hobkeep/hobkeep/internal/buildinfo"
+import (
+	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/buildinfo"
+	"github.com/hobkeep/hobkeep/internal/stack"
+)
 
 // Version is the current API version, used as the URL path prefix.
 const Version = "v1"
@@ -14,7 +18,56 @@ const (
 	PathHealth   = "/" + Version + "/health"
 	PathVersion  = "/" + Version + "/version"
 	PathHardware = "/" + Version + "/hardware"
+
+	PathStackUp     = "/" + Version + "/stack/up"     // POST, streams StackEvent lines (NDJSON)
+	PathStackDown   = "/" + Version + "/stack/down"   // POST
+	PathStackStatus = "/" + Version + "/stack/status" // GET, []stack.ServiceStatus
+	PathKeys        = "/" + Version + "/keys"         // GET list, POST create
+	// PathKeys + "/{ref}/revoke" and "/{ref}/rotate" (POST).
 )
+
+// MaxRequestBytes bounds every request body.
+const MaxRequestBytes = 64 << 10
+
+// StackUpRequest is the body of POST /v1/stack/up.
+type StackUpRequest struct {
+	Port       int    `json:"port,omitempty"`
+	Subnet     string `json:"subnet,omitempty"`
+	AdminEmail string `json:"admin_email,omitempty"`
+}
+
+// StackEvent is one line of the /v1/stack/up stream: progress lines, then
+// exactly one result or error.
+type StackEvent struct {
+	Progress string          `json:"progress,omitempty"`
+	Result   *stack.UpResult `json:"result,omitempty"`
+	Error    string          `json:"error,omitempty"`
+}
+
+// StackDownResponse is returned by POST /v1/stack/down.
+type StackDownResponse struct {
+	Status string `json:"status"`
+}
+
+// KeyCreateRequest is the body of POST /v1/keys.
+type KeyCreateRequest struct {
+	Label      string         `json:"label"`
+	Models     []string       `json:"models,omitempty"`
+	Routes     []apikey.Route `json:"routes,omitempty"`
+	RatePerMin int            `json:"rate_per_min,omitempty"`
+	TTLSeconds int64          `json:"ttl_seconds,omitempty"`
+}
+
+// KeyRotateRequest is the body of POST /v1/keys/{ref}/rotate.
+type KeyRotateRequest struct {
+	GraceSeconds int64 `json:"grace_seconds,omitempty"`
+}
+
+// NewKeyResponse carries a key, shown once, and its record.
+type NewKeyResponse struct {
+	Key    string        `json:"key"`
+	Record apikey.Record `json:"record"`
+}
 
 // VersionResponse is returned by GET /v1/version.
 type VersionResponse struct {

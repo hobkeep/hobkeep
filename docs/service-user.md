@@ -61,6 +61,12 @@ in the login user's home, `/home` is empty inside the engine's mount
 namespace, and uninstall leaves no user, group, subordinate ids, units, files
 or runtime directories.
 
+## Using it
+
+Once installed, `hobkeep up`, `down`, `status` and `keys` talk to the engine
+over `/run/hobkeep/engine.sock`, and the engine does the work as `_hobkeep`.
+Without the system service they run in-process as your own user.
+
 ## Uninstall
 
 `sudo hobkeep system uninstall` stops the engine, removes the stack and the
@@ -70,6 +76,9 @@ command can be run again. Downloaded models in `/var/lib/hobkeep` are deleted.
 
 ## Not yet
 
-- `hobkeep up/down/status` and `keys` still run in-process; routing them
-  through the engine is the next step.
+- Adding a model needs root for now (`sudo install -o _hobkeep ...` into
+  `/var/lib/hobkeep/data/models`); verified downloads by the engine (#5)
+  replace that.
+- `hobkeep egress watch` reads the log directly, so under the service it
+  needs an engine endpoint too.
 - macOS (v0.2) and Windows/WSL2 (#18).

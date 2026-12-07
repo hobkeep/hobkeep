@@ -1,0 +1,334 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/netip"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/hobkeep/hobkeep/internal/api"
+	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/dockercli"
+	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/stack"
+)
+
+// stackDeps is what the stack and key endpoints need; tests replace it.
+type stackDeps struct {
+	home       func() (string, error)
+	docker     func(context.Context) (stack.Docker, error)
+	executable func() (string, error)
+	up         func(context.Context, stack.Options) (*stack.UpResult, error)
+	down       func(context.Context, stack.Docker, string) error
+	status     func(context.Context, stack.Docker) ([]stack.ServiceStatus, error)
+
+	// busy serialises up and down: one at a time, a second gets 409.
+	busy sync.Mutex
+}
+
+func defaultStackDeps() *stackDeps {
+	return &stackDeps{
+		home:       home.Default,
+		docker:     func(ctx context.Context) (stack.Docker, error) { return dockercli.Find(ctx) },
+		executable: os.Executable,
+		up:         stack.Up,
+		down:       stack.Down,
+		status:     stack.Status,
+	}
+}
+
+func (s *Server) routeStack(mux *http.ServeMux) {
+	mux.HandleFunc("POST "+api.PathStackUp, s.handleUp)
+	mux.HandleFunc("POST "+api.PathStackDown, s.handleDown)
+	mux.HandleFunc("GET "+api.PathStackStatus, s.handleStatus)
+	mux.HandleFunc("GET "+api.PathKeys, s.handleKeysList)
+	mux.HandleFunc("POST "+api.PathKeys, s.handleKeysCreate)
+	mux.HandleFunc("POST "+api.PathKeys+"/{ref}/revoke", s.handleKeysRevoke)
+	mux.HandleFunc("POST "+api.PathKeys+"/{ref}/rotate", s.handleKeysRotate)
+}
+
+// decodeBody reads one JSON object of at most api.MaxRequestBytes with no
+// unknown fields. An empty body decodes to the zero value.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.ContentLength != 0 {
+		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if err != nil || mt != "application/json" {
+			writeJSON(w, http.StatusUnsupportedMediaType, api.ErrorResponse{Error: "Content-Type must be application/json"})
+			return false
+		}
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, api.MaxRequestBytes))
+	if err != nil {
+		writeJSON(w, http.StatusRequestEntityTooLarge, api.ErrorResponse{Error: "request body too large"})
+		return false
+	}
+	if len(bytes.TrimSpace(b)) == 0 {
+		return true
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: "bad request body: " + err.Error()})
+		return false
+	}
+	if dec.More() {
+		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: "bad request body: trailing data"})
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleUp(w http.ResponseWriter, r *http.Request) {
+	req := api.StackUpRequest{Port: 7000, Subnet: stack.DefaultSubnet.String(), AdminEmail: "admin@hobkeep.localhost"}
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	pfx, err := netip.ParsePrefix(req.Subnet)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: "subnet: " + err.Error()})
+		return
+	}
+	if !s.stack.busy.TryLock() {
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "another up or down is in progress"})
+		return
+	}
+	defer s.stack.busy.Unlock()
+
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	d, err := s.stack.docker(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	exe, err := s.stack.executable()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+
+	// Up takes minutes: no write deadline, progress flushed line by line.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+	h := w.Header()
+	h.Set("Content-Type", "application/x-ndjson")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	ev := &eventWriter{w: w, rc: rc}
+
+	// The stack outlives the request: a client that disconnects does not
+	// leave a half-started stack behind.
+	ctx := context.WithoutCancel(r.Context())
+	res, err := s.stack.up(ctx, stack.Options{
+		Root: root, Port: req.Port, Subnet: pfx, AdminEmail: req.AdminEmail,
+		Docker: d, Executable: exe, Out: ev,
+	})
+	ev.flushPartial()
+	if err != nil {
+		ev.send(api.StackEvent{Error: err.Error()})
+		return
+	}
+	ev.send(api.StackEvent{Result: res})
+}
+
+// eventWriter turns Up's progress output into StackEvent lines.
+type eventWriter struct {
+	mu  sync.Mutex
+	w   io.Writer
+	rc  *http.ResponseController
+	buf []byte
+}
+
+func (e *eventWriter) Write(p []byte) (int, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.buf = append(e.buf, p...)
+	for {
+		i := bytes.IndexByte(e.buf, '\n')
+		if i < 0 {
+			break
+		}
+		e.sendLocked(api.StackEvent{Progress: string(e.buf[:i])})
+		e.buf = e.buf[i+1:]
+	}
+	return len(p), nil
+}
+
+func (e *eventWriter) flushPartial() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.buf) > 0 {
+		e.sendLocked(api.StackEvent{Progress: string(e.buf)})
+		e.buf = nil
+	}
+}
+
+func (e *eventWriter) send(ev api.StackEvent) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.sendLocked(ev)
+}
+
+func (e *eventWriter) sendLocked(ev api.StackEvent) {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return
+	}
+	_, _ = e.w.Write(append(b, '\n'))
+	_ = e.rc.Flush()
+}
+
+func (s *Server) handleDown(w http.ResponseWriter, r *http.Request) {
+	if !decodeBody(w, r, &struct{}{}) {
+		return
+	}
+	if !s.stack.busy.TryLock() {
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "another up or down is in progress"})
+		return
+	}
+	defer s.stack.busy.Unlock()
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	d, err := s.stack.docker(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(5 * time.Minute))
+	if err := s.stack.down(context.WithoutCancel(r.Context()), d, root); err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, api.StackDownResponse{Status: "down"})
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	d, err := s.stack.docker(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	rows, err := s.stack.status(r.Context(), d)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	if rows == nil {
+		rows = []stack.ServiceStatus{}
+	}
+	writeJSON(w, http.StatusOK, rows)
+}
+
+func (s *Server) keyStore() (*apikey.Store, error) {
+	root, err := s.stack.home()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(root); err != nil {
+		return nil, errors.New("hobkeep is not set up yet: run hobkeep up first")
+	}
+	return apikey.NewStore(home.At(root).EdgeKeys()), nil
+}
+
+// keyError answers a key-store failure. The store's errors are about the
+// request (bad label, unknown key) or the file; both are safe to show the
+// caller, who can already read the store's owner's decisions.
+func keyError(w http.ResponseWriter, err error) {
+	writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
+}
+
+func (s *Server) handleKeysList(w http.ResponseWriter, _ *http.Request) {
+	st, err := s.keyStore()
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	recs, err := st.List()
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	if recs == nil {
+		recs = []apikey.Record{}
+	}
+	writeJSON(w, http.StatusOK, recs)
+}
+
+func (s *Server) handleKeysCreate(w http.ResponseWriter, r *http.Request) {
+	var req api.KeyCreateRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.TTLSeconds < 0 || req.TTLSeconds > 3650*24*3600 {
+		keyError(w, fmt.Errorf("ttl_seconds out of range"))
+		return
+	}
+	st, err := s.keyStore()
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	tok, rec, err := st.Create(apikey.CreateOptions{
+		Label: req.Label, Models: req.Models, Routes: req.Routes,
+		RatePerMin: req.RatePerMin, TTL: time.Duration(req.TTLSeconds) * time.Second,
+	})
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, api.NewKeyResponse{Key: tok.String(), Record: rec})
+}
+
+func (s *Server) handleKeysRevoke(w http.ResponseWriter, r *http.Request) {
+	if !decodeBody(w, r, &struct{}{}) {
+		return
+	}
+	st, err := s.keyStore()
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	rec, err := st.Revoke(r.PathValue("ref"))
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rec)
+}
+
+func (s *Server) handleKeysRotate(w http.ResponseWriter, r *http.Request) {
+	var req api.KeyRotateRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	if req.GraceSeconds < 0 || req.GraceSeconds > 30*24*3600 {
+		keyError(w, fmt.Errorf("grace_seconds out of range"))
+		return
+	}
+	st, err := s.keyStore()
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	tok, rec, err := st.Rotate(r.PathValue("ref"), time.Duration(req.GraceSeconds)*time.Second)
+	if err != nil {
+		keyError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, api.NewKeyResponse{Key: tok.String(), Record: rec})
+}

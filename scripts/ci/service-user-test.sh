@@ -64,6 +64,42 @@ pid=$(systemctl show -p MainPID --value hobkeep-engine)
 [ -z "$(sudo ls -A "/proc/$pid/root/home")" ] || fail "/home is visible to the engine"
 rm -f "$canary"
 
+step "hobkeep up through the service (as $USER, no sudo)"
+port=7300
+hk() { sg hobkeep -c "$bin $*"; }
+hk up --port "$port" 2>&1 | tee "$RUNNER_TEMP/up1.txt"
+grep -q "Password:" "$RUNNER_TEMP/up1.txt" || fail "first up printed no admin password"
+pgrep -u "$USER" -af 'docker compose|llama-swap|open-webui' && fail "stack processes run as $USER"
+
+step "add the test model as _hobkeep (verified downloads land in #5)"
+model=stories15M-q4_0
+curl -fsSL -o "$RUNNER_TEMP/$model.gguf" \
+  "https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories15M-q4_0.gguf"
+echo "66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739  $RUNNER_TEMP/$model.gguf" | sha256sum -c -
+sudo install -o _hobkeep -g _hobkeep -m 0600 "$RUNNER_TEMP/$model.gguf" "/var/lib/hobkeep/data/models/$model.gguf"
+hk up --port "$port"
+
+step "a per-app key through the service, and a chat completion through the edge"
+key=$(hk keys create --label ci --models "$model" 2>/dev/null | head -n1)
+case "$key" in hobkeep_*) ;; *) fail "no key: $key" ;; esac
+hk keys list
+sleep 1
+out=$(curl -sS -m 300 -H "Host: api.hobkeep.localhost:$port" -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Once upon a time\"}],\"max_tokens\":16}" \
+  "http://127.0.0.1:$port/v1/chat/completions")
+echo "$out" | grep -q '"choices"' || fail "chat completion: $out"
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: api.hobkeep.localhost:$port" "http://127.0.0.1:$port/v1/models")
+[ "$code" = 401 ] || fail "no key: $code"
+hk status
+n=$(hk status --json | grep -c '"state": "running"')
+[ "$n" = 4 ] || fail "$n services running, want 4"
+for c in hobkeep-dns hobkeep-edge llama-swap open-webui; do
+  asvc docker inspect --format '{{.Name}} {{json .HostConfig.CapDrop}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.Privileged}}' "$c" | tee /dev/stderr | grep -q '\["ALL"\] true false' || fail "$c baseline"
+done
+if asvc docker exec open-webui curl -sS -m 5 -o /dev/null https://example.com/ 2>/dev/null; then fail "open-webui reached the internet"; fi
+hk down
+[ -z "$(asvc docker ps -q --filter label=io.hobkeep.managed=true)" ] || fail "containers left after down"
+
 step "uninstall"
 sudo "$bin" system uninstall --yes
 ! id _hobkeep 2>/dev/null || fail "_hobkeep still exists"

@@ -1,0 +1,166 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hobkeep/hobkeep/internal/api"
+	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/client"
+	"github.com/hobkeep/hobkeep/internal/stack"
+)
+
+type fakeDocker struct{}
+
+func (fakeDocker) Run(context.Context, time.Duration, ...string) ([]byte, error) { return nil, nil }
+
+// stackServer runs an engine with fake stack dependencies on a temp socket.
+func stackServer(t *testing.T) (*Server, *client.Client, string) {
+	t.Helper()
+	root := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(filepath.Join(root, "state", "edge"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := New(testInfo)
+	s.stack = &stackDeps{
+		home:       func() (string, error) { return root, nil },
+		docker:     func(context.Context) (stack.Docker, error) { return fakeDocker{}, nil },
+		executable: func() (string, error) { return "/bin/hobkeep", nil },
+		up: func(_ context.Context, o stack.Options) (*stack.UpResult, error) {
+			fmt.Fprintf(o.Out, "Preparing %s\nStarting on port %d", o.Root, o.Port)
+			return &stack.UpResult{ChatURL: "http://chat", APIURL: "http://api", Models: []string{"m"}}, nil
+		},
+		down:   func(context.Context, stack.Docker, string) error { return nil },
+		status: func(context.Context, stack.Docker) ([]stack.ServiceStatus, error) { return nil, nil },
+	}
+	sock := filepath.Join(shortTempDir(t), "engine.sock")
+	ln, err := Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, ln) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return s, client.New(sock), root
+}
+
+func TestStackEndpoints(t *testing.T) {
+	_, c, root := stackServer(t)
+	ctx := context.Background()
+
+	var lines []string
+	res, err := c.StackUp(ctx, api.StackUpRequest{Port: 7100, Subnet: "10.213.0.0/24"}, func(l string) { lines = append(lines, l) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ChatURL != "http://chat" || len(lines) != 2 || lines[0] != "Preparing "+root || lines[1] != "Starting on port 7100" {
+		t.Fatalf("res %+v lines %q", res, lines)
+	}
+	rows, err := c.StackStatus(ctx)
+	if err != nil || rows == nil || len(rows) != 0 {
+		t.Fatalf("status %v %v", rows, err)
+	}
+	if err := c.StackDown(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStackUpError(t *testing.T) {
+	s, c, _ := stackServer(t)
+	s.stack.up = func(_ context.Context, o stack.Options) (*stack.UpResult, error) {
+		fmt.Fprintln(o.Out, "Pulling")
+		return nil, errors.New("compose failed")
+	}
+	if _, err := c.StackUp(context.Background(), api.StackUpRequest{}, nil); err == nil || !strings.Contains(err.Error(), "compose failed") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestStackBusy(t *testing.T) {
+	s, c, _ := stackServer(t)
+	release := make(chan struct{})
+	started := make(chan struct{})
+	s.stack.up = func(context.Context, stack.Options) (*stack.UpResult, error) {
+		close(started)
+		<-release
+		return &stack.UpResult{}, nil
+	}
+	errc := make(chan error, 1)
+	go func() {
+		_, err := c.StackUp(context.Background(), api.StackUpRequest{}, nil)
+		errc <- err
+	}()
+	<-started
+	if err := c.StackDown(context.Background()); err == nil || !strings.Contains(err.Error(), "409") {
+		t.Fatalf("down during up: %v", err)
+	}
+	close(release)
+	if err := <-errc; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestKeysEndpoints(t *testing.T) {
+	_, c, _ := stackServer(t)
+	ctx := context.Background()
+	nk, err := c.KeysCreate(ctx, api.KeyCreateRequest{Label: "editor", Models: []string{"m"}, TTLSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := apikey.Parse(nk.Key); err != nil || nk.Record.Label != "editor" || nk.Record.Expires == nil {
+		t.Fatalf("create: %+v %v", nk, err)
+	}
+	recs, err := c.KeysList(ctx)
+	if err != nil || len(recs) != 1 || recs[0].Hash == "" || strings.Contains(fmt.Sprint(recs), nk.Key) {
+		t.Fatalf("list: %+v %v", recs, err)
+	}
+	rot, err := c.KeysRotate(ctx, "editor", time.Hour)
+	if err != nil || rot.Key == nk.Key {
+		t.Fatalf("rotate: %v", err)
+	}
+	if _, err := c.KeysRevoke(ctx, rot.Record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.KeysRevoke(ctx, "../etc"); err == nil {
+		t.Fatal("revoked a nonsense ref")
+	}
+	if _, err := c.KeysCreate(ctx, api.KeyCreateRequest{Label: "bad label!"}); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("bad label: %v", err)
+	}
+}
+
+func TestRequestBodyRules(t *testing.T) {
+	s, _, _ := stackServer(t)
+	h := s.Handler()
+	for _, tc := range []struct {
+		name, ct, body string
+		want           int
+	}{
+		{"unknown field", "application/json", `{"label":"a","admin":true}`, http.StatusBadRequest},
+		{"two objects", "application/json", `{"label":"a"}{"label":"b"}`, http.StatusBadRequest},
+		{"form post", "application/x-www-form-urlencoded", `label=a`, http.StatusUnsupportedMediaType},
+		{"too large", "application/json", `{"label":"` + strings.Repeat("a", api.MaxRequestBytes) + `"}`, http.StatusRequestEntityTooLarge},
+	} {
+		req := httptest.NewRequest(http.MethodPost, api.PathKeys, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", tc.ct)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("%s: %d %s", tc.name, rec.Code, rec.Body)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, api.PathStackUp, nil))
+	if rec.Code != http.StatusMethodNotAllowed && rec.Code != http.StatusNotFound {
+		t.Errorf("GET up: %d", rec.Code)
+	}
+}

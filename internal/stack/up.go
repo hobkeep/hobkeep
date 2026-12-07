@@ -51,12 +51,12 @@ type Options struct {
 
 // UpResult reports what Up did.
 type UpResult struct {
-	Bootstrapped  bool
-	AdminEmail    string
-	AdminPassword string // set only on the first start; shown once
-	ChatURL       string
-	APIURL        string
-	Models        []string
+	Bootstrapped  bool     `json:"bootstrapped"`
+	AdminEmail    string   `json:"admin_email,omitempty"`
+	AdminPassword string   `json:"admin_password,omitempty"` // set only on the first start; shown once
+	ChatURL       string   `json:"chat_url"`
+	APIURL        string   `json:"api_url"`
+	Models        []string `json:"models"`
 }
 
 // Up prepares the hobkeep directory, secrets, keys and config, and starts

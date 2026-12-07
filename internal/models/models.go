@@ -20,6 +20,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 // ErrLicence means the model's licence must be accepted first.
@@ -96,6 +97,9 @@ func Pull(ctx context.Context, root string, cat *catalog.Catalog, id string, o P
 	defer log.Close()
 
 	say("%s: %s, licence %s, %d file(s), %s", m.ID, m.Name, m.Licence.ID, len(m.Files), human(m.Size()))
+	if err := checkSpace(l.Models, m.Files, say); err != nil {
+		return nil, err
+	}
 	res := &Result{Model: m.ID}
 	rec := Record{Model: m.ID, Licence: m.Licence, LicenceAccepted: o.AcceptLicence || !m.Licence.RequiresAcceptance}
 	for _, cf := range m.Files {
@@ -165,16 +169,32 @@ func ensureDir(m *manifest.Manifest, dir string) error {
 	})
 }
 
-func human(n int64) string {
-	switch {
-	case n >= 1<<30:
-		return fmt.Sprintf("%.1f GB", float64(n)/(1<<30))
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
+func human(n int64) string { return storage.Bytes(uint64(max(n, 0))) }
+
+// ErrNoSpace means a download would not fit on the models drive.
+var ErrNoSpace = errors.New("not enough disk space")
+
+// checkSpace shows what the download costs on the models drive and refuses
+// one that would leave less than the safety margin free.
+func checkSpace(dir string, files []catalog.File, say func(string, ...any)) error {
+	need := storage.Need(dir, files)
+	if need == 0 {
+		return nil
 	}
-	return fmt.Sprintf("%d B", n)
+	v, err := storage.VolumeOf(dir)
+	if err != nil {
+		return err
+	}
+	e := storage.EstimateFor(v, need)
+	if !e.Fits {
+		return fmt.Errorf("%w on the drive holding %s: %s", ErrNoSpace, dir, e.Reason)
+	}
+	say("  disk: %s to download to %s; %s free now, %s after (%.0f%% of %s used)",
+		storage.Bytes(need), dir, storage.Bytes(v.Free), storage.Bytes(e.FreeAfter), e.UsedAfter*100, storage.Bytes(v.Total))
+	if e.Warn {
+		say("  warning: the drive will be over %.0f%% full; hobkeep storage set-models-dir can move models to another drive", storage.WarnAbove*100)
+	}
+	return nil
 }
 
 // matchTemplates requires the file's chat templates to be exactly the

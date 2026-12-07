@@ -13,6 +13,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/dockercli"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/stack"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 // stackDocker is replaced in tests.
@@ -50,7 +51,9 @@ func newUpCmd(o *options) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				modelsDir = home.At(root).Models
+				if modelsDir, err = storage.ModelsDir(root); err != nil {
+					return err
+				}
 				d, err := stackDocker(cmd.Context())
 				if err != nil {
 					return err

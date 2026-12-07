@@ -18,6 +18,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 func newModelsCmd(o *options) *cobra.Command {
@@ -56,7 +57,11 @@ func newModelsListCmd(o *options) *cobra.Command {
 					return err
 				}
 				resp = api.ModelsResponse{Installed: []string{}, Catalog: cat.Models}
-				if ms, err := stack.ScanModels(home.At(root).Models); err == nil {
+				dir, err := storage.ModelsDir(root)
+				if err != nil {
+					return err
+				}
+				if ms, err := stack.ScanModels(dir); err == nil {
 					for _, m := range ms {
 						resp.Installed = append(resp.Installed, m.File)
 					}

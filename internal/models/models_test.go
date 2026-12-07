@@ -154,3 +154,19 @@ func TestCheckFile(t *testing.T) {
 		t.Fatalf("junk: %v", err)
 	}
 }
+
+func TestPullRefusesWithoutSpace(t *testing.T) {
+	var lines []string
+	say := func(f string, a ...any) { lines = append(lines, fmt.Sprintf(f, a...)) }
+	dir := t.TempDir()
+	err := checkSpace(dir, []catalog.File{{Name: "huge.gguf", Size: 1 << 62}}, say)
+	if !errors.Is(err, ErrNoSpace) || !strings.Contains(err.Error(), "only") {
+		t.Fatalf("huge: %v", err)
+	}
+	if err := checkSpace(dir, []catalog.File{{Name: "tiny.gguf", Size: 1000}}, say); err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) == 0 || !strings.Contains(lines[0], "1.0 KB to download") {
+		t.Fatalf("lines %q", lines)
+	}
+}

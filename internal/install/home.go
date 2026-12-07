@@ -10,6 +10,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 // PrepareHome creates (or validates) the hobkeep directory at root, opens
@@ -82,10 +83,36 @@ func PrepareHome(root string) (home.Layout, *manifest.Manifest, error) {
 			return l, m, err
 		}
 	}
+	// A models folder elsewhere (another drive) replaces the default one,
+	// which stays as an empty folder.
+	dir, err := storage.ModelsDir(root)
+	if err != nil {
+		return l, m, err
+	}
+	if dir != l.Models {
+		if err := storage.CheckModelsDir(dir, id); err != nil {
+			return l, m, err
+		}
+		l.Models = dir
+	}
 	return l, m, nil
 }
 
 func isEmpty(dir string) (bool, error) {
 	entries, err := os.ReadDir(dir)
 	return len(entries) == 0, err
+}
+
+// SetModelsDir makes dir the models folder of the hobkeep directory at
+// root (see storage.SetModelsDir). It works when the current folder is
+// unusable, such as on a drive that is gone.
+func SetModelsDir(root, dir string) (string, error) {
+	l, m, err := PrepareHome(root)
+	if m != nil {
+		defer m.Close()
+	}
+	if err != nil && (m == nil || !errors.Is(err, storage.ErrModelsDir)) {
+		return "", err
+	}
+	return storage.SetModelsDir(root, m, l.InstallID, dir)
 }

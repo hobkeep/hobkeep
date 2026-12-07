@@ -246,3 +246,31 @@ func TestUpdateEndpoints(t *testing.T) {
 		t.Fatalf("check %+v %v", st, err)
 	}
 }
+
+func TestStorageEndpoints(t *testing.T) {
+	s, c, _ := stackServer(t)
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "hobkeep") // a fresh hobkeep directory
+	s.stack.home = func() (string, error) { return root, nil }
+	ctx := context.Background()
+	st, err := c.Storage(ctx)
+	if err != nil || !st.Default || st.ModelsDir != filepath.Join(root, "models") {
+		t.Fatalf("status %+v %v", st, err)
+	}
+	dir := filepath.Join(base, "drive")
+	if st, err = c.SetModelsDir(ctx, dir); err != nil || st.Default || st.ModelsDir != dir {
+		t.Fatalf("set %+v %v", st, err)
+	}
+	if _, err := c.SetModelsDir(ctx, "relative"); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("relative: %v", err)
+	}
+	s.stack.pulling.Lock()
+	_, err = c.SetModelsDir(ctx, filepath.Join(root, "models"))
+	s.stack.pulling.Unlock()
+	if err == nil || !strings.Contains(err.Error(), "409") {
+		t.Fatalf("during a download: %v", err)
+	}
+}

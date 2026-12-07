@@ -30,6 +30,10 @@ const (
 	PathModelsPull  = "/" + Version + "/models/pull"  // POST, streams ModelsEvent lines
 	PathUpdate      = "/" + Version + "/update"       // GET, UpdateStatus
 	PathUpdateCheck = "/" + Version + "/update/check" // POST, UpdateStatus
+	PathStorage     = "/" + Version + "/storage"      // GET, storage.Status
+	// PathStorageModelsDir changes the models folder: POST
+	// StorageModelsDirRequest, returns storage.Status.
+	PathStorageModelsDir = "/" + Version + "/storage/models-dir"
 	// PathKeys + "/{ref}/revoke" and "/{ref}/rotate" (POST).
 )
 
@@ -102,6 +106,11 @@ type ModelsResponse struct {
 type ModelsPullRequest struct {
 	ID            string `json:"id"`
 	AcceptLicence bool   `json:"accept_licence,omitempty"`
+}
+
+// StorageModelsDirRequest is the body of POST /v1/storage/models-dir.
+type StorageModelsDirRequest struct {
+	Path string `json:"path"`
 }
 
 // ModelsEvent is one line of the /v1/models/pull stream.

@@ -19,6 +19,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/hardware"
 	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 // baseURL is a placeholder host: every request is dialed to the Unix socket.
@@ -250,5 +251,19 @@ func (c *Client) UpdateStatus(ctx context.Context) (api.UpdateStatus, error) {
 func (c *Client) UpdateCheck(ctx context.Context) (api.UpdateStatus, error) {
 	var out api.UpdateStatus
 	err := c.post(ctx, c.long, api.PathUpdateCheck, struct{}{}, &out)
+	return out, err
+}
+
+// Storage describes the models folder and its drive.
+func (c *Client) Storage(ctx context.Context) (storage.Status, error) {
+	var out storage.Status
+	err := c.get(ctx, api.PathStorage, &out)
+	return out, err
+}
+
+// SetModelsDir changes the models folder.
+func (c *Client) SetModelsDir(ctx context.Context, path string) (storage.Status, error) {
+	var out storage.Status
+	err := c.post(ctx, c.http, api.PathStorageModelsDir, api.StorageModelsDirRequest{Path: path}, &out)
 	return out, err
 }

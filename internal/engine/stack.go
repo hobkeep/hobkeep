@@ -20,8 +20,10 @@ import (
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/dockercli"
 	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 // stackDeps is what the stack and key endpoints need; tests replace it.
@@ -73,6 +75,8 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.PathStackStatus, s.handleStatus)
 	mux.HandleFunc("GET "+api.PathModels, s.handleModels)
 	mux.HandleFunc("POST "+api.PathModelsPull, s.handleModelsPull)
+	mux.HandleFunc("GET "+api.PathStorage, s.handleStorage)
+	mux.HandleFunc("POST "+api.PathStorageModelsDir, s.handleStorageModelsDir)
 	mux.HandleFunc("GET "+api.PathUpdate, s.handleUpdateStatus)
 	mux.HandleFunc("POST "+api.PathUpdateCheck, s.handleUpdateCheck)
 	mux.HandleFunc("GET "+api.PathKeys, s.handleKeysList)
@@ -372,7 +376,12 @@ func (s *Server) handleModels(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	resp := api.ModelsResponse{Installed: []string{}, Catalog: cat.Models}
-	if ms, err := stack.ScanModels(home.At(root).Models); err == nil {
+	dir, err := storage.ModelsDir(root)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	if ms, err := stack.ScanModels(dir); err == nil {
 		for _, m := range ms {
 			resp.Installed = append(resp.Installed, m.File)
 		}
@@ -423,4 +432,52 @@ func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ev.send(api.ModelsEvent{Result: res})
+}
+
+func (s *Server) handleStorage(w http.ResponseWriter, _ *http.Request) {
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	st, err := storage.Describe(root)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// handleStorageModelsDir changes the models folder. It waits for nothing:
+// with a download, an up or a down running it answers 409.
+func (s *Server) handleStorageModelsDir(w http.ResponseWriter, r *http.Request) {
+	var req api.StorageModelsDirRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	if !s.stack.busy.TryLock() {
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "the stack is starting or stopping"})
+		return
+	}
+	defer s.stack.busy.Unlock()
+	if !s.stack.pulling.TryLock() {
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "a download is in progress"})
+		return
+	}
+	defer s.stack.pulling.Unlock()
+	if _, err := install.SetModelsDir(root, req.Path); err != nil {
+		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	st, err := storage.Describe(root)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
 }

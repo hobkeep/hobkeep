@@ -34,7 +34,7 @@ func testCatalog(t *testing.T, data []byte, acceptance bool) *catalog.Catalog {
 
 func pinnedCatalog(t *testing.T, data []byte, acceptance bool, pins string) *catalog.Catalog {
 	t.Helper()
-	js := fmt.Sprintf(`{"schema":1,"sources":[{"id":"hf","base":"https://example.com","hosts":["example.com"]}],
+	js := fmt.Sprintf(`{"schema":1,"published":"2026-12-01","sources":[{"id":"hf","base":"https://example.com","hosts":["example.com"]}],
 "models":[{"id":"tiny","name":"Tiny","tasks":["chat"],"licence":{"id":"custom","url":"https://example.com/licence","requires_acceptance":%v},
 "files":[{"name":"tiny.gguf","source":"hf","repo":"org/repo","revision":"0123456789abcdef0123456789abcdef01234567","path":"tiny.gguf","sha256":"%s","size":%d,"chat_templates":%s}]}]}`,
 		acceptance, hexSum(data), len(data), pins)

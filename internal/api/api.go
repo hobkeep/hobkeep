@@ -7,6 +7,7 @@ package api
 import (
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/buildinfo"
+	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
@@ -27,6 +28,8 @@ const (
 	PathKeys        = "/" + Version + "/keys"         // GET list, POST create
 	PathModels      = "/" + Version + "/models"       // GET, ModelsResponse
 	PathModelsPull  = "/" + Version + "/models/pull"  // POST, streams ModelsEvent lines
+	PathUpdate      = "/" + Version + "/update"       // GET, UpdateStatus
+	PathUpdateCheck = "/" + Version + "/update/check" // POST, UpdateStatus
 	// PathKeys + "/{ref}/revoke" and "/{ref}/rotate" (POST).
 )
 
@@ -106,4 +109,18 @@ type ModelsEvent struct {
 	Progress string         `json:"progress,omitempty"`
 	Result   *models.Result `json:"result,omitempty"`
 	Error    string         `json:"error,omitempty"`
+}
+
+// UpdateStatus is returned by GET /v1/update and POST /v1/update/check.
+type UpdateStatus struct {
+	// Configured is false when this build has no trusted root for the
+	// signed catalog.
+	Configured bool `json:"configured"`
+	// Source is the catalog in use: "signed" or "built-in".
+	Source    string        `json:"source"`
+	Published string        `json:"published"` // of the catalog in use
+	Stale     bool          `json:"stale"`
+	Bundle    bundle.Status `json:"bundle"`
+	// Error is the result of this check, for POST.
+	Error string `json:"error,omitempty"`
 }

@@ -8,10 +8,12 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/hobkeep/hobkeep/internal/api"
+	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/models"
@@ -45,16 +47,18 @@ func newModelsListCmd(o *options) *cobra.Command {
 				}
 				resp = r
 			} else {
-				cat, err := catalog.Load()
+				root, err := home.Default()
+				if err != nil {
+					return err
+				}
+				cat, err := localCatalog(cmd, root)
 				if err != nil {
 					return err
 				}
 				resp = api.ModelsResponse{Installed: []string{}, Catalog: cat.Models}
-				if root, err := home.Default(); err == nil {
-					if ms, err := stack.ScanModels(home.At(root).Models); err == nil {
-						for _, m := range ms {
-							resp.Installed = append(resp.Installed, m.File)
-						}
+				if ms, err := stack.ScanModels(home.At(root).Models); err == nil {
+					for _, m := range ms {
+						resp.Installed = append(resp.Installed, m.File)
 					}
 				}
 			}
@@ -90,9 +94,25 @@ func newModelsPullCmd(o *options) *cobra.Command {
 		Short: "Download a catalog model and verify it",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			cat, err := catalog.Load()
-			if err != nil {
-				return err
+			// The catalog that counts is the one the downloader will use:
+			// the engine's under the service, else this machine's.
+			c, service := o.service()
+			var cat *catalog.Catalog
+			var root string
+			if service {
+				list, err := c.Models(cmd.Context())
+				if err != nil {
+					return err
+				}
+				cat = &catalog.Catalog{Models: list.Catalog}
+			} else {
+				var err error
+				if root, err = home.Default(); err != nil {
+					return err
+				}
+				if cat, err = localCatalog(cmd, root); err != nil {
+					return err
+				}
 			}
 			m, ok := cat.Model(args[0])
 			if !ok {
@@ -111,13 +131,10 @@ func newModelsPullCmd(o *options) *cobra.Command {
 			}
 			progress := func(l string) { fmt.Fprintln(errw, l) }
 			var res *models.Result
-			if c, ok := o.service(); ok {
+			var err error
+			if service {
 				res, err = c.ModelsPull(cmd.Context(), api.ModelsPullRequest{ID: m.ID, AcceptLicence: accept}, progress)
 			} else {
-				root, herr := home.Default()
-				if herr != nil {
-					return herr
-				}
 				res, err = models.Pull(cmd.Context(), root, cat, m.ID, models.PullOptions{AcceptLicence: accept, Progress: progress})
 			}
 			if err != nil {
@@ -129,4 +146,17 @@ func newModelsPullCmd(o *options) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&accept, "accept-licence", false, "accept the model's licence (shown by hobkeep models list)")
 	return cmd
+}
+
+// localCatalog is the catalog this machine uses, with a warning when the
+// signed one is stale.
+func localCatalog(cmd *cobra.Command, root string) (*catalog.Catalog, error) {
+	cat, src, stale, err := bundle.Catalog(root, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if stale {
+		fmt.Fprintf(cmd.ErrOrStderr(), "warning: the %s catalog is stale (its signature has expired); run hobkeep update check\n", src)
+	}
+	return cat, nil
 }

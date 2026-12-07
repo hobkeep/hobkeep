@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "published": "2026-12-07",
   "note": "Starter catalog embedded in the binary. The full catalog, with hardware fit data, arrives in the signed data bundle.",
   "sources": [
     {

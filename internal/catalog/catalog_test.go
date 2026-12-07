@@ -62,7 +62,7 @@ func TestTemplatePins(t *testing.T) {
 
 func FuzzParse(f *testing.F) {
 	f.Add(embedded)
-	f.Add([]byte(`{"schema":1,"sources":[],"models":[]}`))
+	f.Add([]byte(`{"schema":1,"published":"2026-12-01","sources":[],"models":[]}`))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		c, err := Parse(b)
 		if err != nil {

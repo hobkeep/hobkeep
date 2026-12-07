@@ -16,6 +16,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/dockercli"
 	"github.com/hobkeep/hobkeep/internal/home"
@@ -37,8 +38,13 @@ type stackDeps struct {
 	// pulling serialises model downloads.
 	pulling sync.Mutex
 	// catalog and pull are the model catalog and downloader.
-	catalog func() (*catalog.Catalog, error)
-	pull    func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error)
+	catalog func(root string) (*catalog.Catalog, error)
+	// check refreshes the signed catalog; checking serialises it, and
+	// autoCheck runs it daily.
+	check     func(ctx context.Context, root string) (bundle.Status, error)
+	checking  sync.Mutex
+	autoCheck bool
+	pull      func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error)
 }
 
 func defaultStackDeps() *stackDeps {
@@ -49,8 +55,15 @@ func defaultStackDeps() *stackDeps {
 		up:         stack.Up,
 		down:       stack.Down,
 		status:     stack.Status,
-		catalog:    catalog.Load,
-		pull:       models.Pull,
+		catalog: func(root string) (*catalog.Catalog, error) {
+			c, _, _, err := bundle.Catalog(root, time.Now())
+			return c, err
+		},
+		check: func(ctx context.Context, root string) (bundle.Status, error) {
+			return bundle.Check(ctx, root, bundle.Options{})
+		},
+		autoCheck: true,
+		pull:      models.Pull,
 	}
 }
 
@@ -60,6 +73,8 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.PathStackStatus, s.handleStatus)
 	mux.HandleFunc("GET "+api.PathModels, s.handleModels)
 	mux.HandleFunc("POST "+api.PathModelsPull, s.handleModelsPull)
+	mux.HandleFunc("GET "+api.PathUpdate, s.handleUpdateStatus)
+	mux.HandleFunc("POST "+api.PathUpdateCheck, s.handleUpdateCheck)
 	mux.HandleFunc("GET "+api.PathKeys, s.handleKeysList)
 	mux.HandleFunc("POST "+api.PathKeys, s.handleKeysCreate)
 	mux.HandleFunc("POST "+api.PathKeys+"/{ref}/revoke", s.handleKeysRevoke)
@@ -346,17 +361,20 @@ func (s *Server) handleKeysRotate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleModels(w http.ResponseWriter, _ *http.Request) {
-	cat, err := s.stack.catalog()
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	cat, err := s.stack.catalog(root)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
 		return
 	}
 	resp := api.ModelsResponse{Installed: []string{}, Catalog: cat.Models}
-	if root, err := s.stack.home(); err == nil {
-		if ms, err := stack.ScanModels(home.At(root).Models); err == nil {
-			for _, m := range ms {
-				resp.Installed = append(resp.Installed, m.File)
-			}
+	if ms, err := stack.ScanModels(home.At(root).Models); err == nil {
+		for _, m := range ms {
+			resp.Installed = append(resp.Installed, m.File)
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -367,7 +385,12 @@ func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	cat, err := s.stack.catalog()
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	cat, err := s.stack.catalog(root)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
 		return
@@ -381,11 +404,6 @@ func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.stack.pulling.Unlock()
-	root, err := s.stack.home()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
-		return
-	}
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 	h := w.Header()

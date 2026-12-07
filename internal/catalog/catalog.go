@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/hobkeep/hobkeep/internal/download"
 )
@@ -23,10 +24,13 @@ var embedded []byte
 
 // Catalog is the parsed catalog.
 type Catalog struct {
-	Schema  int      `json:"schema"`
-	Note    string   `json:"note,omitempty"`
-	Sources []Source `json:"sources"`
-	Models  []Model  `json:"models"`
+	Schema int    `json:"schema"`
+	Note   string `json:"note,omitempty"`
+	// Published is the day the catalog was published (YYYY-MM-DD). Of the
+	// built-in and the signed catalog, the newer one is used.
+	Published string   `json:"published"`
+	Sources   []Source `json:"sources"`
+	Models    []Model  `json:"models"`
 }
 
 // Source is an allowlisted origin.
@@ -91,6 +95,9 @@ func Parse(b []byte) (*Catalog, error) {
 	}
 	if c.Schema != 1 {
 		return nil, fmt.Errorf("catalog: unsupported schema %d", c.Schema)
+	}
+	if _, err := time.Parse(time.DateOnly, c.Published); err != nil {
+		return nil, fmt.Errorf("catalog: published must be a date (YYYY-MM-DD): %q", c.Published)
 	}
 	sources := map[string]Source{}
 	for _, s := range c.Sources {

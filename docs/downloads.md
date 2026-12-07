@@ -20,8 +20,8 @@ Every catalog file names:
   (interactively, or with `--accept-licence`) before anything is fetched, and
   the acceptance is recorded.
 
-The starter catalog is embedded in the binary. The full catalog, with
-hardware fit data, will come in a signed data bundle.
+The starter catalog is embedded in the binary. Updates come as a signed
+data bundle: see [signed-catalog.md](signed-catalog.md).
 
 ## How a file is fetched
 
@@ -87,4 +87,4 @@ check and loads with a note that its source and templates are unverified.
 
 - The containers never download anything: the stack has no internet route.
   Downloads are done by hobkeep itself, outside the containers.
-- Signed catalog updates (TUF) and the hardware recommender come next.
+- The hardware recommender comes next.

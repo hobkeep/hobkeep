@@ -14,6 +14,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/bundle"
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/client"
 	"github.com/hobkeep/hobkeep/internal/models"
@@ -42,7 +43,10 @@ func stackServer(t *testing.T) (*Server, *client.Client, string) {
 		},
 		down:    func(context.Context, stack.Docker, string) error { return nil },
 		status:  func(context.Context, stack.Docker) ([]stack.ServiceStatus, error) { return nil, nil },
-		catalog: catalog.Load,
+		catalog: func(string) (*catalog.Catalog, error) { return catalog.Load() },
+		check: func(context.Context, string) (bundle.Status, error) {
+			return bundle.Status{}, bundle.ErrNotConfigured
+		},
 		pull: func(_ context.Context, r string, _ *catalog.Catalog, id string, o models.PullOptions) (*models.Result, error) {
 			if r != root {
 				return nil, fmt.Errorf("root %s", r)
@@ -227,5 +231,18 @@ func TestModelsPullBusy(t *testing.T) {
 	close(release)
 	if err := <-errc; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUpdateEndpoints(t *testing.T) {
+	_, c, _ := stackServer(t)
+	ctx := context.Background()
+	st, err := c.UpdateStatus(ctx)
+	if err != nil || st.Source != "built-in" || st.Published == "" {
+		t.Fatalf("status %+v %v", st, err)
+	}
+	st, err = c.UpdateCheck(ctx)
+	if err != nil || !strings.Contains(st.Error, "no signed catalog") {
+		t.Fatalf("check %+v %v", st, err)
 	}
 }

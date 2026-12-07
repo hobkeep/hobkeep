@@ -237,3 +237,18 @@ func (c *Client) ModelsPull(ctx context.Context, req api.ModelsPullRequest, prog
 	}
 	return nil, errors.New("engine: stream ended without a result")
 }
+
+// UpdateStatus reports the catalog in use and the signed bundle's state.
+func (c *Client) UpdateStatus(ctx context.Context) (api.UpdateStatus, error) {
+	var out api.UpdateStatus
+	err := c.get(ctx, api.PathUpdate, &out)
+	return out, err
+}
+
+// UpdateCheck asks the engine to check the signed catalog now. A failed
+// check is reported in the result's Error, not as an error.
+func (c *Client) UpdateCheck(ctx context.Context) (api.UpdateStatus, error) {
+	var out api.UpdateStatus
+	err := c.post(ctx, c.long, api.PathUpdateCheck, struct{}{}, &out)
+	return out, err
+}

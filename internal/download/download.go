@@ -76,13 +76,15 @@ func (f File) Validate(allow []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: bad URL: %w", f.Name, err)
 	}
-	if err := checkURL(u, allow); err != nil {
+	if err := CheckURL(u, allow); err != nil {
 		return fmt.Errorf("%s: %w", f.Name, err)
 	}
 	return nil
 }
 
-func checkURL(u *url.URL, allow []string) error {
+// CheckURL applies the downloader's URL rules: https, port 443, no user
+// info, a host on the allowlist.
+func CheckURL(u *url.URL, allow []string) error {
 	if u.Scheme != "https" {
 		return fmt.Errorf("refusing %s: only https", u.Redacted())
 	}
@@ -207,7 +209,7 @@ func Fetch(ctx context.Context, f File, dir string, o Options) (Result, error) {
 			o.log(host, egress.Denied, 0, f.Name+": too many redirects")
 			return errors.New("too many redirects")
 		}
-		if err := checkURL(req.URL, o.Allow); err != nil {
+		if err := CheckURL(req.URL, o.Allow); err != nil {
 			o.log(host, egress.Denied, 0, f.Name+": redirect refused")
 			return fmt.Errorf("redirect: %w", err)
 		}

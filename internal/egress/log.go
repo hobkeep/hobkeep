@@ -29,6 +29,7 @@ const (
 	SourceDNS        = "dns"
 	SourceDownloader = "downloader"
 	SourceHost       = "host"
+	SourceUpdater    = "updater"
 )
 
 // Decisions.

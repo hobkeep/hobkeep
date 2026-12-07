@@ -78,10 +78,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Fuzz every parser of untrusted tool output
+      - name: Fuzz every parser of untrusted input
         run: |
-          for f in $(go test ./internal/hardware -list '^Fuzz' | grep '^Fuzz'); do
-            go test ./internal/hardware -run '^$' -fuzz "^${f}\$" -fuzztime 20s
+          for pkg in ./internal/hardware ./internal/gguf ./internal/catalog; do
+            for f in $(go test "$pkg" -list '^Fuzz' | grep '^Fuzz'); do
+              go test "$pkg" -run '^$' -fuzz "^${f}\$" -fuzztime 20s
+            done
           done
 
   docker:

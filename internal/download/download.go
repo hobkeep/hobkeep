@@ -130,6 +130,10 @@ type Options struct {
 	Client *http.Client
 	// Stall is how long a transfer may go without a byte; 0 means 60s.
 	Stall time.Duration
+	// Verify, if set, checks the file's contents after its size and
+	// SHA-256 match and before it is renamed into place (and checks an
+	// existing file). A file it refuses is deleted.
+	Verify func(path string) error
 }
 
 // Result describes a finished download.
@@ -182,6 +186,11 @@ func Fetch(ctx context.Context, f File, dir string, o Options) (Result, error) {
 			return Result{}, err
 		}
 		if n == f.Size && sum == f.SHA256 {
+			if o.Verify != nil {
+				if err := o.Verify(final); err != nil {
+					return Result{}, fmt.Errorf("%s: %w", final, err)
+				}
+			}
 			return Result{Path: final, Already: true}, nil
 		}
 		return Result{}, fmt.Errorf("%s exists with different contents (sha256 %s); remove it first", final, sum)
@@ -210,6 +219,12 @@ func Fetch(ctx context.Context, f File, dir string, o Options) (Result, error) {
 	res, err := fetch(ctx, client, f, part, o)
 	if err != nil {
 		return res, err
+	}
+	if o.Verify != nil {
+		if err := o.Verify(part); err != nil {
+			_ = os.Remove(part)
+			return res, fmt.Errorf("download %s: %w; the file was deleted", f.Name, err)
+		}
 	}
 	if err := os.Rename(part, final); err != nil {
 		return res, err

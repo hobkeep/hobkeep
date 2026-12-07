@@ -62,6 +62,10 @@ type File struct {
 	Path     string `json:"path"`
 	SHA256   string `json:"sha256"`
 	Size     int64  `json:"size"`
+	// ChatTemplates pins the SHA-256 of every chat template in the file,
+	// by metadata key (tokenizer.chat_template and its named variants).
+	// The file must carry exactly these; none listed means none allowed.
+	ChatTemplates map[string]string `json:"chat_templates,omitempty"`
 }
 
 var (
@@ -69,6 +73,8 @@ var (
 	repoRE     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
 	revisionRE = regexp.MustCompile(`^[0-9a-f]{40}$`) // a commit, never a branch
 	pathRE     = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+	sha256RE   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	templateRE = regexp.MustCompile(`^tokenizer\.chat_template(\.[A-Za-z0-9_-]{1,64})?$`)
 	hostRE     = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 )
 
@@ -127,6 +133,11 @@ func Parse(b []byte) (*Catalog, error) {
 				return nil, fmt.Errorf("catalog: file name %s is used by %s and %s", f.Name, other, m.ID)
 			}
 			names[f.Name] = m.ID
+			for k, v := range f.ChatTemplates {
+				if !templateRE.MatchString(k) || !sha256RE.MatchString(v) {
+					return nil, fmt.Errorf("catalog: %s: file %s: bad chat template pin %q", m.ID, f.Name, k)
+				}
+			}
 			if err := c.Download(src, f).Validate(src.Hosts); err != nil {
 				return nil, fmt.Errorf("catalog: %s: %w", m.ID, err)
 			}

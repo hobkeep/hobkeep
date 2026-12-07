@@ -23,6 +23,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/secrets"
 )
 
@@ -132,7 +133,11 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	models, err := ScanModels(l.Models)
+	found, err := ScanModels(l.Models)
+	if err != nil {
+		return nil, err
+	}
+	models, err := checkModels(out, o.Root, l.Models, found)
 	if err != nil {
 		return nil, err
 	}
@@ -446,4 +451,28 @@ func Status(ctx context.Context, d Docker) ([]ServiceStatus, error) {
 	}
 	slices.SortFunc(out, func(a, b ServiceStatus) int { return strings.Compare(a.Service, b.Service) })
 	return out, nil
+}
+
+// checkModels keeps the models that pass models.CheckFile. A file that
+// fails is left out of the runtime config, with the reason; a file put in
+// the folder by hand still needs a valid GGUF structure.
+func checkModels(out io.Writer, root, dir string, found []Model) ([]Model, error) {
+	in, err := models.LoadInstalled(root)
+	if err != nil {
+		return nil, err
+	}
+	var ok []Model
+	for _, m := range found {
+		err := in.CheckFile(dir, m.File)
+		switch {
+		case err == nil:
+			ok = append(ok, m)
+		case errors.Is(err, models.ErrNotFromCatalog):
+			fmt.Fprintf(out, "note: %s was not installed from the catalog; its structure is valid, but its source and chat template are not verified\n", m.File)
+			ok = append(ok, m)
+		default:
+			fmt.Fprintf(out, "refusing to load %s: %v\n", m.File, err)
+		}
+	}
+	return ok, nil
 }

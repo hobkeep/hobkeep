@@ -36,6 +36,8 @@ func TestRejects(t *testing.T) {
 		"bad hash":        {`"sha256": "66967f`, `"sha256": "XX967f`},
 		"unknown source":  {`"source": "huggingface"`, `"source": "elsewhere"`},
 		"no licence":      {`"id": "MIT"`, `"id": ""`},
+		"template key":    {`"size": 19077344`, `"size": 19077344, "chat_templates": {"general.name": "` + strings.Repeat("a", 64) + `"}`},
+		"template hash":   {`"size": 19077344`, `"size": 19077344, "chat_templates": {"tokenizer.chat_template": "abc"}`},
 	} {
 		b := strings.Replace(base, edit[0], edit[1], 1)
 		if b == base {
@@ -45,4 +47,37 @@ func TestRejects(t *testing.T) {
 			t.Errorf("%s accepted", name)
 		}
 	}
+}
+
+func TestTemplatePins(t *testing.T) {
+	b := strings.Replace(string(embedded), `"size": 19077344`, `"size": 19077344, "chat_templates": {"tokenizer.chat_template": "`+strings.Repeat("a", 64)+`", "tokenizer.chat_template.tool_use": "`+strings.Repeat("b", 64)+`"}`, 1)
+	c, err := Parse([]byte(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Models[0].Files[0].ChatTemplates) != 2 {
+		t.Fatal(c.Models[0].Files[0])
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	f.Add(embedded)
+	f.Add([]byte(`{"schema":1,"sources":[],"models":[]}`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		c, err := Parse(b)
+		if err != nil {
+			return
+		}
+		for _, m := range c.Models {
+			for _, fl := range m.Files {
+				src, ok := c.Source(fl.Source)
+				if !ok {
+					t.Fatalf("accepted unknown source %q", fl.Source)
+				}
+				if err := c.Download(src, fl).Validate(src.Hosts); err != nil {
+					t.Fatalf("accepted an invalid file: %v", err)
+				}
+			}
+		}
+	})
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/download"
 	"github.com/hobkeep/hobkeep/internal/egress"
+	"github.com/hobkeep/hobkeep/internal/gguf"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
@@ -50,6 +51,9 @@ type RecordFile struct {
 	URL    string `json:"url"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	// ChatTemplates holds the verified text of each chat template, by
+	// metadata key, so a later change can be shown as a diff.
+	ChatTemplates map[string]string `json:"chat_templates,omitempty"`
 }
 
 // Result of Pull.
@@ -100,6 +104,20 @@ func Pull(ctx context.Context, root string, cat *catalog.Catalog, id string, o P
 		dopts := o.Client
 		dopts.Allow = src.Hosts
 		dopts.Log = log
+		// Structure and chat templates are checked before the file is
+		// renamed into place, and for a file already there.
+		var verified *gguf.Info
+		dopts.Verify = func(p string) error {
+			info, err := gguf.CheckFile(p, gguf.Limits{})
+			if err != nil {
+				return err
+			}
+			if err := matchTemplates(cf.ChatTemplates, info); err != nil {
+				return err
+			}
+			verified = info
+			return nil
+		}
 		last := -1
 		dopts.Progress = func(done, total int64) {
 			pct := int(done * 100 / total)
@@ -117,9 +135,10 @@ func Pull(ctx context.Context, root string, cat *catalog.Catalog, id string, o P
 		} else {
 			say("  %s verified (sha256 %s)", f.Name, f.SHA256[:16]+"…")
 		}
+		say("  %s: GGUF v%d, %d tensors, %s, %d chat template(s) as pinned", f.Name, verified.Version, verified.Tensors, verified.Architecture, len(verified.Templates))
 		res.Files = append(res.Files, f.Name)
 		res.Bytes += r.Bytes
-		rec.Files = append(rec.Files, RecordFile{Name: f.Name, URL: f.URL, SHA256: f.SHA256, Size: f.Size})
+		rec.Files = append(rec.Files, RecordFile{Name: f.Name, URL: f.URL, SHA256: f.SHA256, Size: f.Size, ChatTemplates: verified.TemplateText})
 	}
 	rec.Installed = time.Now().UTC()
 	p := filepath.Join(l.State, "models", m.ID+".json")
@@ -156,4 +175,24 @@ func human(n int64) string {
 		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
+}
+
+// matchTemplates requires the file's chat templates to be exactly the
+// pinned ones.
+func matchTemplates(pins map[string]string, info *gguf.Info) error {
+	for k, want := range pins {
+		got, ok := info.Templates[k]
+		if !ok {
+			return fmt.Errorf("chat template %s is pinned but missing from the file", k)
+		}
+		if got != want {
+			return fmt.Errorf("chat template %s has sha256 %s, the catalog pins %s", k, got, want)
+		}
+	}
+	for k := range info.Templates {
+		if _, ok := pins[k]; !ok {
+			return fmt.Errorf("the file carries chat template %s, which the catalog does not pin", k)
+		}
+	}
+	return nil
 }

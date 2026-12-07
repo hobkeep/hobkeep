@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -304,5 +305,33 @@ func TestHostAllowed(t *testing.T) {
 		if got := HostAllowed(allow, h); got != want {
 			t.Errorf("%s: %v", h, got)
 		}
+	}
+}
+
+func TestFetchVerifyHook(t *testing.T) {
+	r := newRig(t, serveFile)
+	calls := 0
+	r.opts.Verify = func(p string) error {
+		calls++
+		if !strings.HasSuffix(p, ".part") {
+			return fmt.Errorf("verified %s, not the part file", p)
+		}
+		return errors.New("not a model")
+	}
+	if _, err := r.fetch(); err == nil || !strings.Contains(err.Error(), "not a model") {
+		t.Fatalf("err = %v", err)
+	}
+	r.noFinal()
+	if _, err := os.Stat(filepath.Join(r.dir, ".tiny.gguf.part")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("refused part file kept: %v", err)
+	}
+	// An existing, hash-correct file is checked too.
+	r.opts.Verify = nil
+	if _, err := r.fetch(); err != nil {
+		t.Fatal(err)
+	}
+	r.opts.Verify = func(string) error { calls++; return errors.New("bad header") }
+	if _, err := r.fetch(); err == nil || !strings.Contains(err.Error(), "bad header") || calls != 2 {
+		t.Fatalf("existing: %v, calls %d", err, calls)
 	}
 }

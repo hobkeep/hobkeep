@@ -57,25 +57,36 @@ Apache License 2.0, the licence of this project.
 
 Apply these as soon as the repository is public.
 
-1. **Branch protection on `main`.** `.github/branch-protection.json` is the
-   intended protection. It requires only the checks that run on every pull
-   request (Windows, macOS, the stack test and the service-user test run on
-   `main`, weekly, and on PRs labelled `full-ci`):
+1. **Rulesets.** `.github/rulesets/` holds the intended rules: `main.json`
+   (pull requests only, squash merges, linear history, signed commits, no
+   force-push or deletion, required checks, no new high CodeQL alerts) and
+   `release-tags.json` (only admins create, move or delete `v*` tags). The
+   required checks are only those that run on every pull request (Windows,
+   macOS, the stack test and the service-user test run on `main`, weekly, and
+   on PRs labelled `full-ci`):
 
    ```bash
-   gh api -X PUT repos/hobkeep/hobkeep/branches/main/protection --input .github/branch-protection.json
+   gh api -X POST repos/hobkeep/hobkeep/rulesets --input .github/rulesets/main.json
+   gh api -X POST repos/hobkeep/hobkeep/rulesets --input .github/rulesets/release-tags.json
    ```
 
    CI skips pull requests that touch only docs, so their required checks never
-   report. Admins are not bound by the protection (`enforce_admins` is false)
-   and can merge those.
+   report. Repository admins may bypass the rules through a pull request and
+   merge those.
 2. **Private vulnerability reporting**, which SECURITY.md relies on:
 
    ```bash
    gh api -X PUT repos/hobkeep/hobkeep/private-vulnerability-reporting
    ```
-3. **Actions on fork pull requests:** Settings → Actions → General → "Require
-   approval for all external contributors". There is no API for this setting.
+3. **Actions on fork pull requests** need approval from a maintainer:
+
+   ```bash
+   gh api -X PUT repos/hobkeep/hobkeep/actions/permissions/fork-pr-contributor-approval -f approval_policy=all_external_contributors
+   ```
+
+   Actions may only use the pinned actions the workflows already use
+   (`sha_pinning_required`, and an allowlist), and the default workflow token
+   is read-only and cannot approve pull requests.
    Workflows start from `permissions: {}` and never use
    `pull_request_target`.
 4. **CodeQL.** The `analyze` jobs in `codeql.yml` skip on a private repo

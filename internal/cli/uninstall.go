@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/uninstall"
+	"github.com/hobkeep/hobkeep/internal/wsl"
 )
 
 func newUninstallCmd() *cobra.Command {
@@ -50,6 +52,9 @@ func newUninstallCmd() *cobra.Command {
 				if !confirm(cmd.ErrOrStderr(), in, "Remove hobkeep from this computer ("+dir+")?") {
 					return errors.New("cancelled")
 				}
+			}
+			if runtime.GOOS == "windows" {
+				opts.PowerShell = wsl.SystemPowerShell{}
 			}
 			if h, err := os.UserHomeDir(); err == nil {
 				opts.UserHome = h

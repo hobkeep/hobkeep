@@ -40,6 +40,31 @@ rotation.
 | snapshot | 1 key | 1 month | release workflow secret |
 | timestamp | 1 key | 7 days | scheduled re-signing workflow secret |
 
+## Post-quantum readiness
+
+Signatures are what a quantum computer would break here: a forged root or
+targets signature could ship a malicious catalog. Nothing is encrypted for
+the long term, so "harvest now, decrypt later" does not apply; the risk
+starts only once such a machine exists, and it is worst for the long-lived
+root keys.
+
+The plan is crypto agility rather than a switch today:
+
+- Metadata names each key's type and scheme, and the client refuses a
+  signature it cannot verify rather than counting it. A key type the
+  client does not know is never trusted.
+- When ML-DSA (FIPS 204) is supported by Go's standard library, go-tuf and
+  sigstore, each root holder adds an ML-DSA key next to their Ed25519 key,
+  and the root threshold rises so that both kinds must sign (hybrid). The
+  same applies to targets, snapshot and timestamp, and to release signing
+  with cosign.
+- Clients that understand ML-DSA must ship before the root requires it:
+  an older client cannot reach the higher threshold and would keep the
+  last good catalog, marked stale, until updated.
+- Commit signing stays Ed25519 (SSH). A commit signature is checked when
+  the commit is pushed and merged, so a later break does not reach back
+  into what the rules on `main` already accepted.
+
 ## Tested
 
 `internal/bundle` tests run a real TUF repository over TLS and check:

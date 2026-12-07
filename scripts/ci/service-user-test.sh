@@ -82,6 +82,9 @@ sudo sh -c 'cat /var/lib/hobkeep/data/logs/egress/egress-downloader-*.jsonl' | t
 hk egress watch --all --follow=false --json | tee /dev/stderr | grep -q '"dest":"huggingface.co"' || fail "egress watch through the engine misses the download"
 hk models list
 hk storage
+# Every check passes on the service install, the live egress probe
+# included (rootless Docker as _hobkeep).
+hk doctor || fail "hobkeep doctor found a failing check on the service install"
 hk storage estimate stories15m-q4_0
 hk up --port "$port"
 

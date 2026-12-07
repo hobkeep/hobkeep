@@ -166,6 +166,28 @@ func TestRealDockerStack(t *testing.T) {
 		t.Errorf("open-webui reached the internet: %s", out)
 	}
 
+	// hobkeep doctor on the running stack: the baseline, loopback ports,
+	// telemetry, isolated networks, and the live egress probe must pass.
+	var rep struct {
+		Results []struct{ ID, Status, Detail string }
+	}
+	if err := json.Unmarshal([]byte(run("doctor", "--json")), &rep); err != nil {
+		t.Fatalf("doctor: %v", err)
+	}
+	got := map[string]string{}
+	for _, r := range rep.Results {
+		got[r.ID] = r.Status
+		t.Logf("doctor %s: %s %s", r.ID, r.Status, r.Detail)
+	}
+	for _, id := range []string{"containers", "ports", "telemetry", "networks", "egress", "home", "secrets"} {
+		if got[id] != "pass" {
+			t.Errorf("doctor %s: %s", id, got[id])
+		}
+	}
+	if logs, _ := os.ReadDir(filepath.Join(hk, "logs", "egress")); len(logs) == 0 {
+		t.Error("the probe's denied lookup left no egress log")
+	}
+
 	var rows []ServiceStatus
 	if err := json.Unmarshal([]byte(run("status", "--json")), &rows); err != nil || len(rows) != 4 {
 		t.Fatalf("status: %v %+v", err, rows)

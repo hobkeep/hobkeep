@@ -1,8 +1,54 @@
 # Windows: the hobkeep WSL distro and the WSL VM
 
 On Windows the stack runs in a dedicated WSL distro, `hobkeep`. The distro
-must not be a bridge into Windows. This page covers the lockdown pieces;
-creating the distro itself is separate work (#18).
+must not be a bridge into Windows. This page covers the image the distro
+is made from and the lockdown pieces.
+
+## The image
+
+hobkeep does not use a Microsoft Store distro or install packages at
+install time. It imports its own minimal Debian 13 (trixie) rootfs, built
+by [`distro/wsl/build.sh`](../distro/wsl/build.sh):
+
+- **Pinned inputs.** The builder image by digest, every Debian package
+  from one snapshot.debian.org timestamp, Docker's packages
+  (`docker-ce`, `docker-ce-rootless-extras`, `containerd.io`) by exact
+  version from Docker's repo, checked against Docker's vendored key and
+  its fingerprint, and the clock by `SOURCE_DATE_EPOCH`.
+- **Reproducible.** Two builds of the same commit give the same bytes.
+  CI builds it twice and compares, so anyone can rebuild it and check.
+- **Pinned in the binary.** The tarball's SHA-256 and size are in
+  `internal/wsl/rootfs.json`, compiled into hobkeep.exe. hobkeep imports
+  only a tarball that matches the pin (`wsl --import hobkeep … --version
+  2`), so the signed binary is what vouches for the image, wherever the
+  tarball was downloaded from.
+- **Signed.** On a release tag, CI rebuilds the image, checks it against
+  the pin, signs it with cosign (keyless, GitHub OIDC) and attaches the
+  tarball, its `.sha256` and its Sigstore bundle to the release. To check
+  one by hand:
+
+  ```
+  cosign verify-blob hobkeep-wsl-rootfs-amd64.tar.gz \
+    --bundle hobkeep-wsl-rootfs-amd64.tar.gz.sigstore.json \
+    --certificate-identity-regexp '^https://github.com/hobkeep/hobkeep/\.github/workflows/rootfs\.yml@refs/tags/v' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  ```
+
+- **No apt.** The image ships with no package sources, lists or caches,
+  so nothing in the distro can fetch packages. Updates come as a whole new
+  signed image (a newer snapshot), never as patches in place.
+- **Small.** `minbase` plus systemd, D-Bus, `uidmap`, `iptables`,
+  `slirp4netns`, `ca-certificates` and Docker's rootless packages; no
+  docs, man pages or locales. Rootful `docker.service`,
+  `docker.socket` and `containerd.service` are masked: the stack runs
+  in rootless Docker as the `_hobkeep` service user
+  ([service-user.md](service-user.md)).
+- `/etc/wsl.conf` is baked in (below), and `/etc/machine-id` is empty,
+  so each install gets its own on first boot.
+
+To take Debian security updates, bump the snapshot in
+`distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size
+to put in the pin.
 
 ## wsl.conf
 

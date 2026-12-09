@@ -61,7 +61,6 @@ mmdebstrap \
 	--include="$(echo $packages | tr ' ' ',')" \
 	--setup-hook='mkdir -p "$1/etc/apt/keyrings"' \
 	--setup-hook='copy-in /etc/apt/keyrings/docker.gpg /etc/apt/keyrings' \
-	--customize-hook='copy-in /src/wsl.conf /etc' \
 	--customize-hook='sh /src/customize.sh "$1"' \
 	trixie "$tar" \
 	"deb $deb trixie main" \

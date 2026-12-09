@@ -32,3 +32,7 @@ echo hobkeep >"$root/etc/hostname"
 # mmdebstrap copies the build host's resolver config, which would make the
 # image depend on where it was built. WSL writes the real one at boot.
 printf '# Written by WSL at boot.\n' >"$root/etc/resolv.conf"
+
+# wsl.conf from the source tree, owned by root whoever checked it out
+# (copy-in would keep the checkout's uid, which differs between machines).
+install -m 0644 -o 0 -g 0 /src/wsl.conf "$root/etc/wsl.conf"

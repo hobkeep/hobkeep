@@ -72,6 +72,10 @@ jobs:
             exit 1
           fi
 
+      - name: Manifest (diff it against a local build to find what differs)
+        if: failure()
+        run: python3 distro/wsl/manifest.py out1/hobkeep-wsl-rootfs-$ARCH.tar.gz
+
   sign:
     name: sign and publish (${{ matrix.arch }})
     if: startsWith(github.ref, 'refs/tags/v')

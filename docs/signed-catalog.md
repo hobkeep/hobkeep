@@ -74,12 +74,40 @@ a tampered target, and a validly signed but invalid catalog are refused;
 a root rotation (new root and timestamp keys, signed by old and new root)
 is followed and persisted, after which the old timestamp key is refused.
 
+## Publishing
+
+The repository is [hobkeep/data](https://github.com/hobkeep/data), served by
+GitHub Pages at `https://hobkeep.github.io/data`, the one host the client
+allows. `cmd/hobkeep-publish` writes it; it never touches the network:
+
+```
+hobkeep-publish keygen KEYFILE                # Ed25519, PKCS#8 PEM, 0600; KEYFILE.pub beside it
+hobkeep-publish init-root -dir DIR -root-key K1 -root-key K2 \
+    -targets-pub P -snapshot-pub P -timestamp-pub P
+hobkeep-publish publish -dir DIR -catalog catalog.json \
+    -targets-key K -snapshot-key K -timestamp-key K
+hobkeep-publish refresh -dir DIR -timestamp-key K
+```
+
+- `init-root` writes `metadata/1.root.json` with consistent snapshots on
+  and a root threshold of every root key given (2 of 2).
+- `publish` first parses the catalog with the client's own strict parser
+  and size cap, so a catalog the client would refuse is never signed. It
+  writes `targets/<sha256>.catalog.json` and the next `N.targets.json`,
+  `N.snapshot.json` and `timestamp.json`. Every file but the timestamp is
+  immutable once written.
+- `refresh` re-signs the timestamp with a new 7-day expiry, for the
+  scheduled job, so a quiet catalog does not look frozen.
+- `internal/tufrepo` tests publish with this code and read the result
+  with the real client over TLS: a publish and a second publish, a refresh
+  after the timestamp expired, targets signed by the wrong key (refused),
+  and a catalog the client would refuse (not signed).
+
 ## Not yet
 
-- The trusted root and the repository are not published: they come from
-  the key ceremony. Until then `root.json` is empty and the built-in
-  catalog is used.
-- The publishing tool (sign targets, snapshot, timestamp; re-sign the
-  timestamp on a schedule).
+- The real root: it comes from the key ceremony (two YubiKey 5s, 2 of 2),
+  a release blocker. Until then hobkeep/data is signed with **test keys**,
+  and the binary's `root.json` stays empty, so the built-in catalog is
+  used.
 - Benchmark data, security advisories and the source allowlist join the
   bundle as further targets.

@@ -55,6 +55,7 @@ func newUninstallCmd() *cobra.Command {
 			}
 			if runtime.GOOS == "windows" {
 				opts.PowerShell = wsl.SystemPowerShell{}
+				opts.WSL = wsl.SystemWSL{}
 			}
 			if h, err := os.UserHomeDir(); err == nil {
 				opts.UserHome = h

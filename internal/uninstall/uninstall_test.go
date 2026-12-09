@@ -492,3 +492,81 @@ func TestUninstallRestoresHyperV(t *testing.T) {
 		})
 	}
 }
+
+type fakeWSL struct {
+	distros []string
+	ran     [][]string
+}
+
+func (f *fakeWSL) Run(_ context.Context, args ...string) ([]byte, error) {
+	f.ran = append(f.ran, args)
+	switch args[0] {
+	case "--list":
+		return []byte(strings.Join(f.distros, "\n")), nil
+	case "--unregister":
+		f.distros = slices.DeleteFunc(f.distros, func(d string) bool { return d == args[1] })
+	}
+	return nil, nil
+}
+
+func TestUninstallRemovesTheDistro(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		id      string
+		distros []string
+		wsl     bool
+		want    Action
+		left    []string
+	}{
+		{"removed", wsl.DistroName, []string{"Ubuntu", "hobkeep"}, true, ActionRemoved, []string{"Ubuntu"}},
+		{"already gone", wsl.DistroName, []string{"Ubuntu"}, true, ActionGone, []string{"Ubuntu"}},
+		{"not on Windows", wsl.DistroName, []string{"hobkeep"}, false, ActionFailed, []string{"hobkeep"}},
+		{"tampered id", "Ubuntu", []string{"Ubuntu"}, true, ActionRefused, []string{"Ubuntu"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMachine(t)
+			l := m.install()
+			man, _ := manifest.Open(l.Manifest)
+			_ = man.Record(manifest.KindWSLDistro, tc.id, nil, func() error { return nil })
+			_ = man.Close()
+			w := &fakeWSL{distros: tc.distros}
+			o := Options{}
+			if tc.wsl {
+				o.WSL = w
+			}
+			r, err := m.uninstall(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(r.Items, func(it Item) bool { return it.Kind == manifest.KindWSLDistro && !it.Leftover })
+			if i < 0 || r.Items[i].Action != tc.want {
+				t.Fatalf("items %+v", r.Items)
+			}
+			if !slices.Equal(w.distros, tc.left) {
+				t.Fatalf("distros left %v, want %v", w.distros, tc.left)
+			}
+			for _, call := range w.ran {
+				if call[0] == "--unregister" && call[1] != wsl.DistroName {
+					t.Fatalf("unregistered %q", call[1])
+				}
+			}
+		})
+	}
+}
+
+func TestUninstallReportsAnUnrecordedDistro(t *testing.T) {
+	m := newMachine(t)
+	m.install()
+	w := &fakeWSL{distros: []string{"hobkeep"}}
+	r, err := m.uninstall(Options{WSL: w})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(r.Items, func(it Item) bool { return it.Kind == manifest.KindWSLDistro })
+	if i < 0 || !r.Items[i].Leftover || r.Items[i].Action != ActionFailed || r.Complete {
+		t.Fatalf("items %+v complete %v", r.Items, r.Complete)
+	}
+	if len(w.distros) != 1 {
+		t.Fatal("an unrecorded distro was removed")
+	}
+}

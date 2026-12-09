@@ -46,6 +46,30 @@ by [`distro/wsl/build.sh`](../distro/wsl/build.sh):
 - `/etc/wsl.conf` is baked in (below), and `/etc/machine-id` is empty,
   so each install gets its own on first boot.
 
+### Installing it
+
+`hobkeep wsl install --image hobkeep-wsl-rootfs-amd64.tar.gz` (Windows):
+
+1. Copies the image into the private `wsl` folder inside the hobkeep
+   directory, so it cannot be swapped between the check and the import.
+2. Checks its size and SHA-256 against the pin in this binary and refuses
+   anything else.
+3. Runs `%SystemRoot%\System32\wsl.exe --import hobkeep <hobkeep>\wsl\disk
+   <image> --version 2` (by absolute path, with an argument list, not a
+   shell), then deletes the copy.
+4. Blocks inbound connections to the WSL VM (see below). Without
+   administrator rights it warns and says how to do it later.
+
+Each step goes in the install manifest before it runs. `hobkeep
+uninstall` (on Windows) runs `wsl --unregister hobkeep`, which deletes the
+distro's disk, and puts the firewall back. It only ever unregisters the
+distro named `hobkeep`, and only when the manifest recorded it. A `hobkeep`
+distro the manifest doesn't know about is reported, not removed, because
+it may be someone else's.
+
+For now `--image` is required. Downloading the image from the matching
+release comes with the installer.
+
 To take Debian security updates, bump the snapshot in
 `distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size
 to put in the pin.

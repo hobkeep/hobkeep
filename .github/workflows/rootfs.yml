@@ -1,0 +1,142 @@
+name: rootfs
+
+# Builds the hobkeep WSL image (distro/wsl) twice, checks the two builds
+# are byte-identical, and checks the result against the pin compiled into
+# hobkeep.exe (internal/wsl/rootfs.json). On a release tag it also
+# cosign-signs the image (keyless, GitHub OIDC) and attaches it, with its
+# Sigstore bundle, to the release.
+on:
+  pull_request:
+    paths:
+      - "distro/wsl/**"
+      - "internal/wsl/rootfs.json"
+      - ".github/workflows/rootfs.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rootfs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: rootfs (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    permissions:
+      contents: read
+    timeout-minutes: 40
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build twice
+        run: |
+          distro/wsl/build.sh $ARCH out1
+          distro/wsl/build.sh $ARCH out2
+
+      - name: Builds are identical
+        run: |
+          f=hobkeep-wsl-rootfs-$ARCH.tar.gz
+          if ! cmp out1/$f out2/$f; then
+            echo "::error::two builds of the same commit differ"
+            exit 1
+          fi
+
+      - name: Matches the pin in hobkeep.exe
+        run: |
+          f=out1/hobkeep-wsl-rootfs-$ARCH.tar.gz
+          got_sha=$(sha256sum "$f" | cut -d' ' -f1)
+          got_size=$(stat -c %s "$f")
+          want_sha=$(jq -r '.[] | select(.arch==env.ARCH) | .sha256' internal/wsl/rootfs.json)
+          want_size=$(jq -r '.[] | select(.arch==env.ARCH) | .size' internal/wsl/rootfs.json)
+          echo "built:  $got_sha $got_size"
+          echo "pinned: $want_sha $want_size"
+          if [ "$got_sha" != "$want_sha" ] || [ "$got_size" != "$want_size" ]; then
+            echo "::error::the image does not match internal/wsl/rootfs.json; update the pin to the built values above"
+            exit 1
+          fi
+
+      - name: Manifest (diff it against a local build to find what differs)
+        if: failure()
+        run: python3 distro/wsl/manifest.py out1/hobkeep-wsl-rootfs-$ARCH.tar.gz
+
+  sign:
+    name: sign and publish (${{ matrix.arch }})
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest, cosign_sha256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, cosign_sha256: bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334 }
+    permissions:
+      contents: write # attach the image to the release
+      id-token: write # keyless cosign signature
+    timeout-minutes: 40
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The image is rebuilt here rather than passed between jobs: it is
+      # reproducible, and it is checked against the pin again below, so
+      # what gets signed is exactly what hobkeep.exe will accept.
+      - name: Build
+        run: distro/wsl/build.sh $ARCH out
+
+      - name: Check against the pin
+        run: |
+          f=out/hobkeep-wsl-rootfs-$ARCH.tar.gz
+          want=$(jq -r '.[] | select(.arch==env.ARCH) | .sha256' internal/wsl/rootfs.json)
+          echo "$want  $f" | sha256sum -c -
+
+      - name: Install cosign
+        env:
+          COSIGN_VERSION: v3.1.6
+          COSIGN_SHA256: ${{ matrix.cosign_sha256 }}
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/cosign" "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-$ARCH"
+          echo "$COSIGN_SHA256  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+
+      - name: Sign
+        run: |
+          cd out
+          "$RUNNER_TEMP/cosign" sign-blob --yes \
+            --bundle hobkeep-wsl-rootfs-$ARCH.tar.gz.sigstore.json \
+            hobkeep-wsl-rootfs-$ARCH.tar.gz
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes "Draft: release notes to follow."
+          gh release upload "$TAG" --clobber \
+            out/hobkeep-wsl-rootfs-$ARCH.tar.gz \
+            out/hobkeep-wsl-rootfs-$ARCH.tar.gz.sha256 \
+            out/hobkeep-wsl-rootfs-$ARCH.tar.gz.sigstore.json

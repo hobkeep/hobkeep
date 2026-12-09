@@ -1,0 +1,16 @@
+[
+  {
+    "arch": "amd64",
+    "snapshot": "20261201T000000Z",
+    "file": "hobkeep-wsl-rootfs-amd64.tar.gz",
+    "sha256": "b0b156748df22b696290145b3554804732ed1c3bc25acdc06a165ab5ca92e0fa",
+    "size": 140653044
+  },
+  {
+    "arch": "arm64",
+    "snapshot": "20261201T000000Z",
+    "file": "hobkeep-wsl-rootfs-arm64.tar.gz",
+    "sha256": "9809164420233495bc8ffdd1b94da2787134a7005029ef7d495c3dee7f58d0e4",
+    "size": 131945361
+  }
+]

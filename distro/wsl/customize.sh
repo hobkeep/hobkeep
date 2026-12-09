@@ -28,3 +28,7 @@ rm -f "$root/var/cache/ldconfig/aux-cache"
 
 # mmdebstrap copies the build host's name; WSL sets the real one at boot.
 echo hobkeep >"$root/etc/hostname"
+
+# mmdebstrap copies the build host's resolver config, which would make the
+# image depend on where it was built. WSL writes the real one at boot.
+printf '# Written by WSL at boot.\n' >"$root/etc/resolv.conf"

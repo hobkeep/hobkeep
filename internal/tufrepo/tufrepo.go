@@ -53,7 +53,7 @@ func GenerateKey(path string) (ed25519.PublicKey, error) {
 		return nil, err
 	}
 	if err := pem.Encode(f, &pem.Block{Type: "PRIVATE KEY", Bytes: der}); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	return pub, f.Close()

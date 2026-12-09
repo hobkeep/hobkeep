@@ -55,7 +55,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(args[1]+".pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o644) // #nosec G306 -- a public key
+		return os.WriteFile(args[1]+".pub", pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), 0o644) // #nosec G306 G703 -- a public key, at the path the maintainer named
 
 	case "init-root":
 		var roots list
@@ -94,7 +94,7 @@ func run(args []string) error {
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		b, err := os.ReadFile(*cat)
+		b, err := os.ReadFile(*cat) // #nosec G304 G703 -- the catalog the maintainer named
 		if err != nil {
 			return err
 		}
@@ -133,7 +133,7 @@ func need(dir string) string {
 }
 
 func loadPub(path string) (ed25519.PublicKey, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-chosen key path
+	b, err := os.ReadFile(path) // #nosec G304 G703 -- the key path the maintainer named
 	if err != nil {
 		return nil, err
 	}

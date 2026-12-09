@@ -26,13 +26,13 @@ func newKeys(t *testing.T) keys {
 	dir := t.TempDir()
 	load := func(name string) ed25519.PrivateKey {
 		p := filepath.Join(dir, name+".pem")
-		if _, err := GenerateKey(p); err != nil {
+		if _, err := GenerateKey(p, nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := GenerateKey(p); err == nil {
+		if _, err := GenerateKey(p, nil); err == nil {
 			t.Fatal("GenerateKey overwrote a key")
 		}
-		k, err := LoadKey(p)
+		k, err := LoadKey(p, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -147,12 +147,12 @@ func TestWrongKeysAreRefusedByTheClient(t *testing.T) {
 	k := newKeys(t)
 	dir := initRepo(t, k)
 	bad := k.signing()
-	bad.Targets = k.timestamp // signed with a key root does not name for targets
-	if err := Publish(dir, builtinCatalog(t), bad, t0); err != nil {
-		t.Fatal(err)
+	bad.Targets = k.timestamp // a key the root does not name for targets
+	if err := Publish(dir, builtinCatalog(t), bad, t0); err == nil || !strings.Contains(err.Error(), "not signed by") {
+		t.Fatalf("release accepted targets signed with the wrong key: %v", err)
 	}
-	if _, err := check(t, dir, t.TempDir(), t0.Add(time.Hour)); err == nil {
-		t.Fatal("targets signed with the wrong key were accepted")
+	if _, err := os.Stat(filepath.Join(dir, "metadata", "1.targets.json")); err == nil {
+		t.Fatal("refused targets were written")
 	}
 }
 
@@ -167,5 +167,71 @@ func TestPublishRefusesBadInput(t *testing.T) {
 	}
 	if err := InitRoot(dir, RootKeys{Root: []ed25519.PrivateKey{k.root1}}, t0); err == nil {
 		t.Fatal("overwrote an existing root")
+	}
+}
+
+func TestReleaseChecksOfflineTargets(t *testing.T) {
+	k := newKeys(t)
+	dir := initRepo(t, k)
+	cat := builtinCatalog(t)
+	signed, err := SignTargets(dir, cat, k.targets, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := []byte(strings.Replace(string(cat), `"published": "`, `"published": "2`, 1))
+	if err := Release(dir, signed, other, k.signing(), t0); err == nil || !strings.Contains(err.Error(), "not the one") {
+		t.Fatalf("a different catalog was released: %v", err)
+	}
+	if err := Release(dir, signed, cat, k.signing(), t0.Add(TargetsExpiry+time.Hour)); err == nil || !strings.Contains(err.Error(), "expired") {
+		t.Fatalf("expired targets were released: %v", err)
+	}
+	if err := Release(dir, signed, cat, k.signing(), t0); err != nil {
+		t.Fatal(err)
+	}
+	// The same signed targets again: not the next version.
+	if err := Release(dir, signed, cat, k.signing(), t0); err == nil || !strings.Contains(err.Error(), "version") {
+		t.Fatalf("a replayed targets version was released: %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "metadata", "1.targets.json"))
+	if err != nil || string(b) != string(signed) {
+		t.Fatal("the offline-signed targets were not written byte for byte")
+	}
+	if _, err := check(t, dir, t.TempDir(), t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestEncryptedKeys(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "root.pem")
+	if _, err := GenerateKey(p, []byte("too short")); err == nil {
+		t.Fatal("a short passphrase was accepted")
+	}
+	pass := []byte("correct horse battery staple")
+	pub, err := GenerateKey(p, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(p)
+	if strings.Contains(string(b), "BEGIN PRIVATE KEY") {
+		t.Fatal("key written in the clear")
+	}
+	if enc, err := IsEncrypted(p); err != nil || !enc {
+		t.Fatalf("IsEncrypted: %v %v", enc, err)
+	}
+	if _, err := LoadKey(p, nil); err == nil {
+		t.Fatal("an encrypted key loaded without a passphrase")
+	}
+	wrong := func() ([]byte, error) { return []byte("wrong horse battery staple"), nil }
+	if _, err := LoadKey(p, wrong); err == nil || !strings.Contains(err.Error(), "wrong passphrase") {
+		t.Fatalf("wrong passphrase: %v", err)
+	}
+	k, err := LoadKey(p, func() ([]byte, error) { return pass, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !k.Public().(ed25519.PublicKey).Equal(pub) {
+		t.Fatal("decrypted key does not match")
 	}
 }

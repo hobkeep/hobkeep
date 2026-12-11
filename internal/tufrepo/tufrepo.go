@@ -11,9 +11,7 @@ import (
 	"crypto"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -36,49 +34,6 @@ var (
 	SnapshotExpiry  = 30 * 24 * time.Hour
 	TimestampExpiry = 7 * 24 * time.Hour
 )
-
-// GenerateKey writes a new Ed25519 private key to path (0600, never
-// overwriting) and returns its public key.
-func GenerateKey(path string) (ed25519.PublicKey, error) {
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		return nil, err
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- operator-chosen output path
-	if err != nil {
-		return nil, err
-	}
-	if err := pem.Encode(f, &pem.Block{Type: "PRIVATE KEY", Bytes: der}); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return pub, f.Close()
-}
-
-// LoadKey reads an Ed25519 private key written by GenerateKey.
-func LoadKey(path string) (ed25519.PrivateKey, error) {
-	b, err := os.ReadFile(path) // #nosec G304 -- operator-chosen key path
-	if err != nil {
-		return nil, err
-	}
-	blk, _ := pem.Decode(b)
-	if blk == nil || blk.Type != "PRIVATE KEY" {
-		return nil, fmt.Errorf("%s: not a PEM private key", path)
-	}
-	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	ek, ok := k.(ed25519.PrivateKey)
-	if !ok {
-		return nil, fmt.Errorf("%s: not an Ed25519 key", path)
-	}
-	return ek, nil
-}
 
 type signable interface {
 	Sign(signature.Signer) (*metadata.Signature, error)
@@ -198,20 +153,95 @@ func readTimestamp(dir string) (*metadata.Metadata[metadata.TimestampType], erro
 	return metadata.Timestamp().FromBytes(b)
 }
 
-// Publish adds a new catalog: it checks it with the client's own strict
-// parser, writes targets/<sha256>.catalog.json, and signs the next
-// targets, snapshot and timestamp versions.
-func Publish(dir string, cat []byte, k SigningKeys, now time.Time) error {
+func checkCatalog(cat []byte) error {
 	if len(cat) > bundle.MaxCatalogBytes {
 		return fmt.Errorf("catalog is %d bytes, over the %d the client accepts", len(cat), bundle.MaxCatalogBytes)
 	}
 	if _, err := catalog.Parse(cat); err != nil {
 		return fmt.Errorf("catalog: %w", err)
 	}
-	if rv, err := latest(dir, metadata.ROOT); err != nil || rv == 0 {
-		return fmt.Errorf("no root in %s/metadata; run init-root first", dir)
+	return nil
+}
+
+// SignTargets is the offline step: it checks the catalog with the
+// client's own strict parser and returns the next targets metadata
+// (version one above the newest in dir) naming it, signed with the
+// targets key. Nothing is written to dir.
+func SignTargets(dir string, cat []byte, key ed25519.PrivateKey, now time.Time) ([]byte, error) {
+	if err := checkCatalog(cat); err != nil {
+		return nil, err
 	}
+	if rv, err := latest(dir, metadata.ROOT); err != nil || rv == 0 {
+		return nil, fmt.Errorf("no root in %s/metadata; run init-root first", dir)
+	}
+	tv, err := latest(dir, metadata.TARGETS)
+	if err != nil {
+		return nil, err
+	}
+	targets := metadata.Targets(now.UTC().Truncate(time.Second).Add(TargetsExpiry))
+	targets.Signed.Version = tv + 1
+	tf, err := metadata.TargetFile().FromBytes(bundle.TargetCatalog, cat, "sha256")
+	if err != nil {
+		return nil, err
+	}
+	targets.Signed.Targets[bundle.TargetCatalog] = tf
+	if err := sign(targets, key); err != nil {
+		return nil, err
+	}
+	return targets.ToBytes(true)
+}
+
+func latestRoot(dir string) (*metadata.Metadata[metadata.RootType], error) {
+	rv, err := latest(dir, metadata.ROOT)
+	if err != nil || rv == 0 {
+		return nil, fmt.Errorf("no root in %s/metadata", dir)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "metadata", fmt.Sprintf("%d.root.json", rv))) // #nosec G304 -- the repository being published
+	if err != nil {
+		return nil, err
+	}
+	return metadata.Root().FromBytes(b)
+}
+
+// Release is the online step: it takes targets metadata signed offline
+// and the catalog it names, and publishes them with a new snapshot and
+// timestamp. Before writing anything it checks that the targets are
+// signed by the threshold of targets keys the newest root names, are the
+// next version, have not expired, and name exactly this catalog, and that
+// the catalog passes the client's parser. The targets bytes are written
+// as given, so the offline signature is what clients verify.
+func Release(dir string, signedTargets, cat []byte, k SigningKeys, now time.Time) error {
 	now = now.UTC().Truncate(time.Second)
+	root, err := latestRoot(dir)
+	if err != nil {
+		return err
+	}
+	targets, err := metadata.Targets().FromBytes(signedTargets)
+	if err != nil {
+		return fmt.Errorf("targets: %w", err)
+	}
+	if err := root.VerifyDelegate(metadata.TARGETS, targets); err != nil {
+		return fmt.Errorf("targets are not signed by the targets key(s) the root names: %w", err)
+	}
+	tv, err := latest(dir, metadata.TARGETS)
+	if err != nil {
+		return err
+	}
+	if targets.Signed.Version != tv+1 {
+		return fmt.Errorf("targets version %d, want %d (one above the published %d)", targets.Signed.Version, tv+1, tv)
+	}
+	if !targets.Signed.Expires.After(now) {
+		return fmt.Errorf("targets expired on %s", targets.Signed.Expires)
+	}
+	if len(targets.Signed.Targets) != 1 || targets.Signed.Targets[bundle.TargetCatalog] == nil {
+		return fmt.Errorf("targets must name %s and nothing else", bundle.TargetCatalog)
+	}
+	if err := targets.Signed.Targets[bundle.TargetCatalog].VerifyLengthHashes(cat); err != nil {
+		return fmt.Errorf("the catalog is not the one the targets name: %w", err)
+	}
+	if err := checkCatalog(cat); err != nil {
+		return err
+	}
 
 	sum := sha256.Sum256(cat)
 	tpath := filepath.Join(dir, "targets", hex.EncodeToString(sum[:])+"."+bundle.TargetCatalog)
@@ -221,25 +251,20 @@ func Publish(dir string, cat []byte, k SigningKeys, now time.Time) error {
 	if err := os.WriteFile(tpath, cat, 0o644); err != nil { // #nosec G306 -- public target
 		return err
 	}
-
-	tv, err := latest(dir, metadata.TARGETS)
-	if err != nil {
-		return err
-	}
-	targets := metadata.Targets(now.Add(TargetsExpiry))
-	targets.Signed.Version = tv + 1
-	tf, err := metadata.TargetFile().FromBytes(bundle.TargetCatalog, cat, "sha256")
-	if err != nil {
-		return err
-	}
-	targets.Signed.Targets[bundle.TargetCatalog] = tf
-	if err := sign(targets, k.Targets); err != nil {
-		return err
-	}
-	if err := write(filepath.Join(dir, "metadata", fmt.Sprintf("%d.targets.json", targets.Signed.Version)), targets); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "metadata", fmt.Sprintf("%d.targets.json", targets.Signed.Version)), signedTargets, 0o644); err != nil { // #nosec G306 -- public metadata
 		return err
 	}
 	return snapshotAndTimestamp(dir, targets.Signed.Version, k, now)
+}
+
+// Publish signs and releases in one go, for tests and for a repository
+// whose targets key is online.
+func Publish(dir string, cat []byte, k SigningKeys, now time.Time) error {
+	t, err := SignTargets(dir, cat, k.Targets, now)
+	if err != nil {
+		return err
+	}
+	return Release(dir, t, cat, k, now)
 }
 
 func snapshotAndTimestamp(dir string, targetsVersion int64, k SigningKeys, now time.Time) error {

@@ -35,10 +35,27 @@ rotation.
 
 | Role | Key | Expiry | Where it is |
 | --- | --- | --- | --- |
-| root | 2 keys, both required | 1 year | offline, hardware tokens |
-| targets | 1 key | 3 months | release workflow secret |
-| snapshot | 1 key | 1 month | release workflow secret |
-| timestamp | 1 key | 7 days | scheduled re-signing workflow secret |
+| root | 2 keys, both required | 1 year | offline: passphrase-encrypted files on two separate USB drives |
+| targets | 1 key | 3 months | offline: passphrase-encrypted file on USB |
+| snapshot | 1 key | 1 month | online: hobkeep/data `signing` environment secret |
+| timestamp | 1 key | 7 days | online: hobkeep/data `signing` environment secret |
+
+Root and targets keys are used only from a clean offline boot
+([offline-signing.md](offline-signing.md)). Only the snapshot and
+timestamp keys are online: on their own they can re-sign what is already
+published or hold back a newer catalog (a freeze, which clients detect by
+the expiry), but they cannot publish a catalog the targets key did not
+sign.
+
+Key files are a step down from hardware keys: malware on the signing
+machine could copy a key while it is unlocked. The clean offline boot is
+the mitigation. Moving to hardware keys later is a root rotation (the
+current root signs its successor), so installed clients follow without a
+reinstall.
+
+Release binaries and the WSL image are signed with keyless cosign (GitHub
+OIDC): no long-lived key, and every signature is in the public Rekor
+transparency log.
 
 ## Post-quantum readiness
 
@@ -78,36 +95,46 @@ is followed and persisted, after which the old timestamp key is refused.
 
 The repository is [hobkeep/data](https://github.com/hobkeep/data), served by
 GitHub Pages at `https://hobkeep.github.io/data`, the one host the client
-allows. `cmd/hobkeep-publish` writes it; it never touches the network:
+allows. `cmd/hobkeep-publish` writes it; it never touches the network.
+Signing is split so that the targets key never goes online:
 
-```
-hobkeep-publish keygen KEYFILE                # Ed25519, PKCS#8 PEM, 0600; KEYFILE.pub beside it
-hobkeep-publish init-root -dir DIR -root-key K1 -root-key K2 \
-    -targets-pub P -snapshot-pub P -timestamp-pub P
-hobkeep-publish publish -dir DIR -catalog catalog.json \
-    -targets-key K -snapshot-key K -timestamp-key K
-hobkeep-publish refresh -dir DIR -timestamp-key K
-```
+1. **Offline**, from a clean boot (runbook: [offline-signing.md](offline-signing.md)):
+   `hobkeep-publish sign-targets -dir SITE -catalog catalog.json -targets-key K -out signed/`
+   checks the catalog with the client's own strict parser and size cap
+   (a catalog the client would refuse is never signed) and writes
+   `signed/targets.json` (the next version) and `signed/catalog.json`.
+   These go to hobkeep/data `main` in a pull request.
+2. **Online**, hobkeep/data's `publish` workflow on merge:
+   `hobkeep-publish release -dir SITE -staged signed/ -snapshot-key K -timestamp-key K`
+   refuses targets that are not signed by the key(s) the newest root
+   names for targets, are not exactly the next version, have expired, or
+   do not name exactly this catalog; then writes
+   `targets/<sha256>.catalog.json`, the targets file byte for byte as
+   signed, and the next snapshot and timestamp.
+3. **Daily**, `refresh` re-signs the timestamp with a new 7-day expiry, so
+   a quiet catalog does not look frozen.
 
-- `init-root` writes `metadata/1.root.json` with consistent snapshots on
-  and a root threshold of every root key given (2 of 2).
-- `publish` first parses the catalog with the client's own strict parser
-  and size cap, so a catalog the client would refuse is never signed. It
-  writes `targets/<sha256>.catalog.json` and the next `N.targets.json`,
-  `N.snapshot.json` and `timestamp.json`. Every file but the timestamp is
-  immutable once written.
-- `refresh` re-signs the timestamp with a new 7-day expiry, for the
-  scheduled job, so a quiet catalog does not look frozen.
-- `internal/tufrepo` tests publish with this code and read the result
-  with the real client over TLS: a publish and a second publish, a refresh
-  after the timestamp expired, targets signed by the wrong key (refused),
-  and a catalog the client would refuse (not signed).
+Keys come from `hobkeep-publish keygen [-encrypt] KEYFILE`: Ed25519,
+PKCS#8, mode 0600, never overwriting. `-encrypt` (for offline keys)
+encrypts with scrypt (N=2^17, r=8, p=1) and NaCl secretbox, the format
+TUF and Sigstore tooling use; passphrases are at least 16 characters and
+are read from the terminal only, never from flags or the environment.
+`init-root` writes `metadata/1.root.json` with consistent snapshots on and
+a threshold of every root key given (2 of 2).
+
+`internal/tufrepo` tests publish with this code and read the result with
+the real client over TLS: first and second publishes, a refresh after the
+timestamp expired, targets signed by the wrong key, a different catalog,
+expired targets and a replayed targets version (all refused before
+anything is written), offline-signed targets written byte for byte, and
+encrypted keys (wrong passphrase, no passphrase and short passphrases
+refused).
 
 ## Not yet
 
-- The real root: it comes from the key ceremony (two YubiKey 5s, 2 of 2),
-  a release blocker. Until then hobkeep/data is signed with **test keys**,
-  and the binary's `root.json` stays empty, so the built-in catalog is
-  used.
+- The real keys: they come from the key ceremony in
+  [offline-signing.md](offline-signing.md), a release blocker. Until then
+  hobkeep/data is signed with **test keys**, and the binary's `root.json`
+  stays empty, so the built-in catalog is used.
 - Benchmark data, security advisories and the source allowlist join the
   bundle as further targets.

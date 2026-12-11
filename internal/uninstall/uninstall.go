@@ -75,6 +75,8 @@ type Options struct {
 	// PowerShell restores Windows settings (the Hyper-V firewall); nil
 	// off Windows.
 	PowerShell wsl.PowerShell
+	// WSL removes the hobkeep WSL distro; nil off Windows.
+	WSL wsl.WSL
 }
 
 // Docker is the subset of Docker uninstall needs.
@@ -134,6 +136,7 @@ func Run(ctx context.Context, homeDir string, docker Docker, opts Options) (Repo
 		r.reverseManifest()
 	}
 	r.scanDocker()
+	r.scanDistro()
 	if r.shred {
 		r.report.Notes = append(r.report.Notes, secretsNote)
 	}
@@ -216,6 +219,9 @@ func (r *run) undo(e manifest.Entry) Item {
 	case manifest.KindContainer, manifest.KindImage, manifest.KindVolume, manifest.KindNetwork:
 		r.handled[string(e.Kind)+"/"+e.ID] = true
 		return r.undoDocker(e, it)
+	case manifest.KindWSLDistro:
+		r.handled[string(e.Kind)+"/"+e.ID] = true
+		return r.undoDistro(e, it)
 	}
 	it.Action, it.Reason = ActionFailed, "this version of hobkeep cannot reverse a "+string(e.Kind)+"; remove it by hand"
 	return it
@@ -518,4 +524,49 @@ func (r *run) undoHyperV(e manifest.Entry, it Item) Item {
 	}
 	it.Action, it.Reason = ActionRemoved, "inbound default back to "+prev
 	return it
+}
+
+// undoDistro unregisters the hobkeep WSL distro, which deletes its disk.
+// Only the distro named hobkeep is ever touched, whatever the manifest
+// says.
+func (r *run) undoDistro(e manifest.Entry, it Item) Item {
+	if e.ID != wsl.DistroName {
+		it.Action, it.Reason = ActionRefused, "not hobkeep's distro; the manifest may have been tampered with"
+		return it
+	}
+	if r.opts.WSL == nil {
+		it.Action, it.Reason = ActionFailed, "run hobkeep uninstall on Windows to remove the WSL distro"
+		return it
+	}
+	ok, err := wsl.Installed(r.ctx, r.opts.WSL)
+	switch {
+	case err != nil:
+		it.Action, it.Reason = ActionFailed, err.Error()
+	case !ok:
+		it.Action = ActionGone
+	case r.opts.DryRun:
+		it.Action, it.Reason = ActionPlanned, "wsl --unregister "+wsl.DistroName+" (deletes its disk)"
+	default:
+		if err := wsl.Unregister(r.ctx, r.opts.WSL); err != nil {
+			it.Action, it.Reason = ActionFailed, err.Error()
+		} else {
+			it.Action, it.Reason = ActionRemoved, "unregistered; its disk is deleted"
+		}
+	}
+	return it
+}
+
+// scanDistro reports a hobkeep distro the manifest did not account for.
+// It is not removed: a distro of that name that hobkeep did not record
+// may be someone else's.
+func (r *run) scanDistro() {
+	if r.opts.WSL == nil || r.handled[string(manifest.KindWSLDistro)+"/"+wsl.DistroName] {
+		return
+	}
+	ok, err := wsl.Installed(r.ctx, r.opts.WSL)
+	if err != nil || !ok {
+		return
+	}
+	r.add(Item{Kind: manifest.KindWSLDistro, ID: wsl.DistroName, Leftover: true, Action: ActionFailed,
+		Reason: "not in the manifest, so it was left alone; if it is hobkeep's, remove it with: wsl --unregister " + wsl.DistroName})
 }

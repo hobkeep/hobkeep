@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,5 +63,85 @@ func TestWSLCommands(t *testing.T) {
 	}
 	if out, _, err := runCLI(t, "wsl", "fstab", `E:\models`, "/srv/models", "--uid", "5"); err != nil || !strings.Contains(out, "E:/models /srv/models drvfs") || !strings.Contains(out, "uid=5,") {
 		t.Errorf("fstab: %s %v", out, err)
+	}
+}
+
+type cliWSL struct {
+	distros  []string
+	imported string
+}
+
+func (w *cliWSL) Run(_ context.Context, args ...string) ([]byte, error) {
+	switch args[0] {
+	case "--list":
+		return []byte(strings.Join(w.distros, "\n")), nil
+	case "--import":
+		b, err := os.ReadFile(args[3])
+		if err != nil {
+			return nil, err
+		}
+		w.imported = string(b)
+		w.distros = append(w.distros, args[1])
+	}
+	return nil, nil
+}
+
+func TestWSLInstall(t *testing.T) {
+	image := filepath.Join(t.TempDir(), "hobkeep-wsl-rootfs-amd64.tar.gz")
+	data := []byte("a tiny stand-in for the image")
+	if err := os.WriteFile(image, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	pin := wsl.RootfsPin{Arch: "amd64", Snapshot: "20261201T000000Z", File: "hobkeep-wsl-rootfs-amd64.tar.gz", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
+
+	w, ps := &cliWSL{}, &cliPS{inbound: "Allow"}
+	oldW, oldPS, oldOS, oldPin := wslRunner, psRunner, hostOS, rootfsPin
+	wslRunner, psRunner, hostOS = w, ps, "windows"
+	rootfsPin = func(string) (wsl.RootfsPin, error) { return pin, nil }
+	t.Cleanup(func() { wslRunner, psRunner, hostOS, rootfsPin = oldW, oldPS, oldOS, oldPin })
+	root := filepath.Join(t.TempDir(), "hobkeep")
+	t.Setenv(home.EnvHome, root)
+
+	out, _, err := runCLI(t, "wsl", "install", "--image", image)
+	if err != nil || !strings.Contains(out, "Imported the hobkeep WSL distro") || !strings.Contains(out, "now blocked") {
+		t.Fatalf("%s %v", out, err)
+	}
+	if w.imported != string(data) || ps.inbound != "Block" {
+		t.Fatalf("imported %q, inbound %s", w.imported, ps.inbound)
+	}
+	if _, err := os.Stat(filepath.Join(root, "wsl", pin.File)); !os.IsNotExist(err) {
+		t.Error("the staged image copy was left behind")
+	}
+	m, err := manifest.Open(home.At(root).Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Has(manifest.KindWSLDistro, wsl.DistroName) || !m.Has(manifest.KindFirewallRule, wsl.HyperVEntryID) {
+		t.Error("not recorded")
+	}
+	_ = m.Close()
+
+	if out, _, err := runCLI(t, "wsl", "install", "--image", image); err != nil || !strings.Contains(out, "already installed") {
+		t.Fatalf("second run: %s %v", out, err)
+	}
+
+	// A tampered image is refused and nothing is imported.
+	w2 := &cliWSL{}
+	wslRunner = w2
+	t.Setenv(home.EnvHome, filepath.Join(t.TempDir(), "hobkeep2"))
+	if err := os.WriteFile(image, []byte("a tiny stand-in for the imagE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := runCLI(t, "wsl", "install", "--image", image); err == nil || !strings.Contains(err.Error(), "does not match the pin") {
+		t.Fatalf("tampered image: %v", err)
+	}
+	if len(w2.distros) != 0 {
+		t.Fatal("a tampered image was imported")
+	}
+
+	hostOS = "linux"
+	if _, _, err := runCLI(t, "wsl", "install", "--image", image); err == nil {
+		t.Fatal("install ran off Windows")
 	}
 }

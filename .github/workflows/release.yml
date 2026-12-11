@@ -1,0 +1,85 @@
+name: release
+
+# On a v* tag: builds hobkeep and hobkeep-publish for every supported
+# platform, writes SHA256SUMS and a CycloneDX SBOM, signs each file with
+# keyless cosign (GitHub OIDC; every signature lands in the public Rekor
+# log) and attaches everything to a draft release. A maintainer reviews the
+# draft and publishes it. The WSL image is built and attached by rootfs.yml
+# on the same tag.
+#
+# Builds are reproducible: -trimpath, no build id, version data from the
+# tag and the commit, CGO off. Anyone can rebuild a tag and compare.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the draft release and upload assets
+      id-token: write # keyless cosign signatures
+    timeout-minutes: 30
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build
+        env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/release/build.sh "$TAG" dist
+
+      - name: SBOM
+        run: |
+          go tool -modfile=tools/go.mod cyclonedx-gomod app -json \
+            -main cmd/hobkeep -output dist/hobkeep.cdx.json .
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * >SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Install cosign
+        env:
+          COSIGN_VERSION: v3.1.6
+          COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/cosign" "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64"
+          echo "$COSIGN_SHA256  $RUNNER_TEMP/cosign" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cosign"
+
+      - name: Sign
+        working-directory: dist
+        run: |
+          for f in *; do
+            "$RUNNER_TEMP/cosign" sign-blob --yes --bundle "$f.sigstore.json" "$f" >/dev/null
+          done
+          ls -l
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The only place the release is created; rootfs.yml waits for it.
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes "Draft: release notes to follow."
+          gh release upload "$TAG" --clobber dist/*

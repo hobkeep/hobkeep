@@ -34,6 +34,12 @@ clean `hobkeep uninstall`. Follow the
 4. **Hardware-aware.** Detects your GPU, CPU, RAM and disks, and recommends
    models that will actually run well.
 
+## Install
+
+See [docs/releases.md](docs/releases.md): one command on Linux, macOS or
+Windows. The binary is checksum-verified and, with cosign installed,
+signature-verified before anything is installed.
+
 ## Try it (developers, Linux)
 
 ```bash

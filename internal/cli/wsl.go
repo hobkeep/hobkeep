@@ -1,16 +1,22 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 
 	"github.com/spf13/cobra"
 
+	"github.com/hobkeep/hobkeep/internal/buildinfo"
+	"github.com/hobkeep/hobkeep/internal/download"
+	"github.com/hobkeep/hobkeep/internal/egress"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
@@ -134,21 +140,20 @@ func newWSLCmd() *cobra.Command {
 
 	var image string
 	inst := &cobra.Command{
-		Use:   "install --image FILE",
+		Use:   "install [--image FILE]",
 		Short: "Create the hobkeep WSL distro from the signed image (Windows)",
 		Long: "Checks the image against the hash compiled into this hobkeep, imports it\n" +
 			"as the WSL 2 distro \"hobkeep\" with its disk in the hobkeep folder, and\n" +
 			"blocks inbound connections to the WSL VM (needs administrator; skipped\n" +
 			"with a warning otherwise). Every step is recorded, so hobkeep uninstall\n" +
 			"removes the distro and its disk and restores the firewall.\n\n" +
-			"FILE is hobkeep-wsl-rootfs-<arch>.tar.gz from this hobkeep's release.",
+			"Without --image it downloads hobkeep-wsl-rootfs-<arch>.tar.gz from this\n" +
+			"hobkeep's GitHub release (the download is logged like any other). The\n" +
+			"compiled-in hash is what authenticates it, wherever it came from.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if hostOS != "windows" {
 				return fmt.Errorf("the WSL distro is installed from Windows (this is %s)", hostOS)
-			}
-			if image == "" {
-				return errors.New("--image is required: downloading the image from the release comes with the installer")
 			}
 			root, err := home.Default()
 			if err != nil {
@@ -157,7 +162,7 @@ func newWSLCmd() *cobra.Command {
 			return installDistro(cmd, root, image)
 		},
 	}
-	inst.Flags().StringVar(&image, "image", "", "the hobkeep WSL image tarball")
+	inst.Flags().StringVar(&image, "image", "", "use this image tarball instead of downloading it")
 	cmd.AddCommand(conf, check, fstab, fw, inst)
 	return cmd
 }
@@ -205,10 +210,16 @@ func installDistro(cmd *cobra.Command, root, image string) error {
 	}
 	staged := filepath.Join(dir, pin.File)
 	err = man.Record(manifest.KindFile, staged, nil, func() error {
-		return copyImage(image, staged, pin.Size)
+		if image != "" {
+			return copyImage(image, staged, pin.Size)
+		}
+		return fetchImage(ctx, out, l, dir, pin)
 	})
 	if err != nil {
 		return err
+	}
+	if image == "" {
+		image = staged
 	}
 	defer os.Remove(staged)
 	fmt.Fprintf(out, "Checking %s against the pinned SHA-256 %s...\n", filepath.Base(image), pin.SHA256)
@@ -229,6 +240,49 @@ func installDistro(cmd *cobra.Command, root, image string) error {
 	}
 	return nil
 }
+
+// releaseHosts are the hosts a GitHub release download touches: the
+// release URL, then its redirect to the asset store.
+var releaseHosts = []string{"github.com", "release-assets.githubusercontent.com"}
+
+// releaseBase is replaced in tests.
+var releaseBase = "https://github.com/hobkeep/hobkeep/releases/download/"
+
+// fetchImage downloads this release's WSL image into dir (the private
+// hobkeep folder) and checks its size and hash against the pin.
+func fetchImage(ctx context.Context, out io.Writer, l home.Layout, dir string, pin wsl.RootfsPin) error {
+	v := releaseVersion()
+	if !releaseTag.MatchString(v) {
+		return fmt.Errorf("this hobkeep (%s) is not a release build, so it has no release image to download; pass --image FILE", v)
+	}
+	log, err := egress.OpenLog(l.EgressLogs(), egress.SourceDownloader)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	fmt.Fprintf(out, "Downloading %s from the %s release...\n", pin.File, v)
+	last := -1
+	_, err = download.Fetch(ctx, download.File{
+		Name: pin.File, URL: releaseBase + v + "/" + pin.File, SHA256: pin.SHA256, Size: pin.Size,
+	}, dir, download.Options{
+		Allow: releaseHosts, Log: log, Extensions: []string{".tar.gz"}, Client: releaseClient,
+		Progress: func(done, total int64) {
+			if pct := int(done * 100 / total); pct/10 != last/10 {
+				last = pct
+				fmt.Fprintf(out, "  %3d%%\n", pct)
+			}
+		},
+	})
+	return err
+}
+
+var (
+	releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+	// releaseClient and releaseVersion are replaced in tests; a nil
+	// client means the downloader's own.
+	releaseClient  *http.Client
+	releaseVersion = func() string { return buildinfo.Get().Version }
+)
 
 // copyImage copies at most size+1 bytes, so an oversized file is caught by
 // the size check rather than filling the disk.

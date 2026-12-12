@@ -8,7 +8,8 @@
 param(
     [Parameter(Mandatory)][string]$Hobkeep,
     [Parameter(Mandatory)][string]$Image,
-    [Parameter(Mandatory)][string]$LinuxBinary
+    [Parameter(Mandatory)][string]$LinuxBinary,
+    [int]$ColdStarts = 15
 )
 # Native commands write progress to stderr; exit codes decide.
 $ErrorActionPreference = 'Continue'
@@ -64,7 +65,15 @@ $again = (& $Hobkeep wsl install --image $Image --linux-binary $LinuxBinary) -jo
 Assert ($LASTEXITCODE -eq 0 -and $again -match 'up to date') 'a second install is a no-op'
 
 # The stack, driven from Windows.
-function Diagnose { Inside 'systemctl status hobkeep-engine --no-pager -n 40; journalctl -b --no-pager -n 120; free -m; df -h /' }
+# Each command has a limit: a distro that did not boot properly hangs some.
+function Diagnose {
+    foreach ($c in 'cat /proc/1/comm', 'ps -eo pid,user,stat,wchan:20,etime,args', 'ls -la /run/hobkeep /run/user /run/systemd',
+        'systemctl is-system-running', 'systemctl list-jobs --no-pager', 'systemctl --failed --no-pager',
+        'systemctl status hobkeep-engine "user@*" --no-pager -n 30', 'journalctl -b --no-pager -n 150', 'dmesg | tail -n 60', 'free -m; df -h /') {
+        Write-Host "--- $c"
+        wsl -d hobkeep -u root --exec /usr/bin/timeout -k 2 15 /bin/sh -c $c 2>&1 | ForEach-Object { Write-Host $_ }
+    }
+}
 $port = 7000
 $up = (& $Hobkeep up --port $port) -join "`n"
 $code = $LASTEXITCODE
@@ -107,15 +116,20 @@ foreach ($id in 'containers', 'ports', 'telemetry', 'networks', 'egress') {
     Assert (($doctor.results | Where-Object id -eq "distro-$id").status -eq 'pass') "doctor inside the distro: $id"
 }
 
-& $Hobkeep down
-Assert ($LASTEXITCODE -eq 0) 'hobkeep down'
-Start-Sleep 5
-Assert ((wsl --list --running --quiet) -notcontains 'hobkeep') 'down stops the distro'
-& $Hobkeep up --port $port
-$code = $LASTEXITCODE
-if ($code) { Diagnose }
-Assert ($code -eq 0) 'up after a cold start'
-Assert ((Chat $key).StatusCode -eq 200) 'it answers after a cold start'
+# Several times: a boot that fails one time in a few is still broken.
+foreach ($i in 1..$ColdStarts) {
+    & $Hobkeep down
+    Assert ($LASTEXITCODE -eq 0) "hobkeep down ($i)"
+    Start-Sleep 5
+    Assert ((wsl --list --running --quiet) -notcontains 'hobkeep') 'down stops the distro'
+    $t = Get-Date
+    & $Hobkeep up --port $port
+    $code = $LASTEXITCODE
+    Write-Host "cold start $i took $([int]((Get-Date) - $t).TotalSeconds)s"
+    if ($code) { Diagnose }
+    Assert ($code -eq 0) "up after a cold start ($i)"
+    Assert ((Chat $key).StatusCode -eq 200) 'it answers after a cold start'
+}
 & $Hobkeep nonsense 2>$null
 Assert ($LASTEXITCODE -ne 0) 'a bad command fails'
 

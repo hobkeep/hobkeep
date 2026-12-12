@@ -24,6 +24,10 @@ const (
 	testModelURL  = "https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories15M-q4_0.gguf"
 	testModelSHA  = "66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739"
 	testModelName = "stories15M-q4_0"
+
+	// The smallest useful model in the embedded catalog (2.7 GB).
+	realModelID   = "qwen3.5-4b-q4_k_m"
+	realModelName = "Qwen3.5-4B-Q4_K_M"
 )
 
 // TestRealDockerStack is the v0.1 vertical slice: hobkeep up with a tiny
@@ -197,6 +201,20 @@ func TestRealDockerStack(t *testing.T) {
 			t.Errorf("%s is %s", r.Service, r.State)
 		}
 	}
+
+	// A real catalog model, pulled and verified the way a user would, gives
+	// a sensible answer on the CPU.
+	t.Log(run("models", "pull", realModelID))
+	run("up", "--port", fmt.Sprint(port), "--subnet", subnet)
+	key, _, _ = strings.Cut(run("keys", "create", "--label", "ci-real", "--models", realModelName), "\n")
+	time.Sleep(time.Second)
+	start := time.Now()
+	code, body = call("POST", api, "/v1/chat/completions", strings.TrimSpace(key),
+		`{"model":"`+realModelName+`","messages":[{"role":"user","content":"What is the capital of France? Answer with one word."}],"max_tokens":32,"temperature":0,"chat_template_kwargs":{"enable_thinking":false}}`)
+	if code != 200 || !strings.Contains(body, "Paris") {
+		t.Errorf("real model: %d %s", code, body)
+	}
+	t.Logf("real model answered in %s: %s", time.Since(start).Round(time.Second), body)
 
 	run("down")
 	if out, _ := docker("ps", "-q", "--filter", "label="+LabelManaged+"=true"); strings.TrimSpace(out) != "" {

@@ -68,8 +68,24 @@ costs 5 to 60 seconds each time.
 
 The fit data (`fit` on each catalog model) is measured, not guessed: file
 sizes from the GGUF, KV cost per token from the model's attention layout,
-MoE shared and active bytes from its tensors. The built-in catalog has no
-fit data yet; a catalog build tool that measures it is a follow-up.
+MoE shared and active bytes from its tensors.
+
+`scripts/catalog/measure.py` does this for the models listed in
+`scripts/catalog/models.json` and writes the built-in catalog. It pins each
+file to a repository commit, SHA-256 and size, downloads only the start of
+the file, and has the pinned llama.cpp image report the cache it allocates
+at 16k tokens with its default number of slots. The per-token cost includes
+the fixed part of the cache, so it is slightly high above 16k.
+
+Two things are not measured:
+
+- **Quality scores are hobkeep's own estimates.** They rank the models for
+  picking and are not benchmark results. The known benchmark indexes either
+  do not cover these models or do not allow their scores to be copied.
+- **Speeds** are estimates from memory bandwidth, as above.
+
+Chat templates are pinned to the hash seen when the entry was made. That
+catches a later change; it does not mean the template was reviewed.
 
 ## Choosing models (custom mode)
 

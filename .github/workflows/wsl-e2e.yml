@@ -55,14 +55,15 @@ jobs:
 
       - name: Build the image in a throwaway Debian
         shell: pwsh
+        timeout-minutes: 20
         run: |
           wsl --install Debian --no-launch --web-download
           if ($LASTEXITCODE) { throw "wsl --install: $LASTEXITCODE" }
           $script = @'
-          set -eu
+          set -eux
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null
-          (dockerd >/var/log/dockerd.log 2>&1 &)
+          setsid dockerd >/var/log/dockerd.log 2>&1 </dev/null &
           for _ in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
           docker info >/dev/null || { cat /var/log/dockerd.log; exit 1; }
           cp -r distro/wsl /root/src
@@ -70,6 +71,7 @@ jobs:
           sh /root/src/build.sh amd64 /root/out
           cp /root/out/*.tar.gz .
           sha256sum ./*.tar.gz
+          pkill dockerd
           '@
           [IO.File]::WriteAllText("$PWD\build-image.sh", $script.Replace("`r", '') + "`n")
           wsl -d Debian -u root --exec /bin/sh ./build-image.sh

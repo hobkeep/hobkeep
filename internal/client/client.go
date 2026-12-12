@@ -215,9 +215,28 @@ func (c *Client) Models(ctx context.Context) (api.ModelsResponse, error) {
 
 // ModelsPull downloads a catalog model, calling progress with each line.
 func (c *Client) ModelsPull(ctx context.Context, req api.ModelsPullRequest, progress func(string)) (*models.Result, error) {
-	resp, err := c.send(ctx, c.long, http.MethodPost, api.PathModelsPull, req)
+	ev, err := c.modelsStream(ctx, api.PathModelsPull, req, progress)
+	return ev.Result, err
+}
+
+// ModelsVerify re-hashes the installed models, calling progress with each
+// line.
+func (c *Client) ModelsVerify(ctx context.Context, progress func(string)) ([]models.VerifiedFile, error) {
+	ev, err := c.modelsStream(ctx, api.PathModelsVerify, struct{}{}, progress)
 	if err != nil {
 		return nil, err
+	}
+	if ev.Verified == nil {
+		return nil, errors.New("engine: no verify result")
+	}
+	return ev.Verified.Files, nil
+}
+
+// modelsStream posts req and returns the event that ends the stream.
+func (c *Client) modelsStream(ctx context.Context, path string, req any, progress func(string)) (api.ModelsEvent, error) {
+	resp, err := c.send(ctx, c.long, http.MethodPost, path, req)
+	if err != nil {
+		return api.ModelsEvent{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	sc := bufio.NewScanner(resp.Body)
@@ -225,21 +244,21 @@ func (c *Client) ModelsPull(ctx context.Context, req api.ModelsPullRequest, prog
 	for sc.Scan() {
 		var ev api.ModelsEvent
 		if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
-			return nil, fmt.Errorf("engine: bad progress line: %w", err)
+			return api.ModelsEvent{}, fmt.Errorf("engine: bad progress line: %w", err)
 		}
 		switch {
 		case ev.Error != "":
-			return nil, fmt.Errorf("engine: %s", ev.Error)
-		case ev.Result != nil:
-			return ev.Result, nil
+			return api.ModelsEvent{}, fmt.Errorf("engine: %s", ev.Error)
+		case ev.Result != nil || ev.Verified != nil:
+			return ev, nil
 		case progress != nil:
 			progress(ev.Progress)
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, err
+		return api.ModelsEvent{}, err
 	}
-	return nil, errors.New("engine: stream ended without a result")
+	return api.ModelsEvent{}, errors.New("engine: stream ended without a result")
 }
 
 // UpdateStatus reports the catalog in use and the signed bundle's state.

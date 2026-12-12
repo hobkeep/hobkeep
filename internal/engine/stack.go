@@ -109,6 +109,7 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.PathStackStatus, s.handleStatus)
 	mux.HandleFunc("GET "+api.PathModels, s.handleModels)
 	mux.HandleFunc("POST "+api.PathModelsPull, s.handleModelsPull)
+	mux.HandleFunc("POST "+api.PathModelsVerify, s.handleModelsVerify)
 	mux.HandleFunc("GET "+api.PathEgress, s.handleEgress)
 	mux.HandleFunc("GET "+api.PathDoctor, s.handleDoctor)
 	mux.HandleFunc("GET "+api.PathStorage, s.handleStorage)
@@ -451,7 +452,7 @@ func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.stack.pulling.TryLock() {
-		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "another download is in progress"})
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "another download or a verify is in progress"})
 		return
 	}
 	defer s.stack.pulling.Unlock()
@@ -474,6 +475,35 @@ func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ev.send(api.ModelsEvent{Result: res})
+}
+
+// handleModelsVerify re-hashes the installed models. It shares the download
+// lock: a file being replaced would look changed.
+func (s *Server) handleModelsVerify(w http.ResponseWriter, r *http.Request) {
+	root, err := s.stack.home()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
+		return
+	}
+	if !s.stack.pulling.TryLock() {
+		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "a download or another verify is in progress"})
+		return
+	}
+	defer s.stack.pulling.Unlock()
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+	h := w.Header()
+	h.Set("Content-Type", "application/x-ndjson")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	ev := &eventWriter{w: w, rc: rc, line: func(l string) any { return api.ModelsEvent{Progress: l} }}
+	files, err := models.Verify(r.Context(), root, func(l string) { _, _ = ev.Write([]byte(l + "\n")) })
+	if err != nil {
+		ev.send(api.ModelsEvent{Error: err.Error()})
+		return
+	}
+	ev.send(api.ModelsEvent{Verified: &api.ModelsVerifyResponse{Files: files}})
 }
 
 func (s *Server) handleStorage(w http.ResponseWriter, _ *http.Request) {

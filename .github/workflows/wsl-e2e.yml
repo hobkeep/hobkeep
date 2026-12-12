@@ -1,0 +1,83 @@
+name: wsl-e2e
+
+# Installs the hobkeep WSL distro on a real WSL2 (GitHub's Windows runner),
+# checks its lockdown and uninstalls it. The image is built on the same
+# machine inside a throwaway Debian distro; hobkeep's compiled-in hash
+# decides whether it is the right one.
+#
+# Not covered: an NVIDIA GPU through WSL, and desktop Windows 11 (the
+# runner is Windows Server).
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "distro/wsl/**"
+      - "internal/wsl/**"
+      - "internal/cli/wsl.go"
+      - "internal/uninstall/**"
+      - "scripts/wsl/**"
+      - ".github/workflows/wsl-e2e.yml"
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wsl-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  wsl:
+    name: wsl install (windows)
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    env:
+      WSL_UTF8: "1"
+    steps:
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build hobkeep.exe
+        run: go build -trimpath -o hobkeep.exe ./cmd/hobkeep
+
+      - name: Build the image in a throwaway Debian
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          wsl --install Debian --no-launch --web-download
+          if ($LASTEXITCODE) { throw "wsl --install: $LASTEXITCODE" }
+          $script = @'
+          set -eux
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null
+          setsid dockerd >/var/log/dockerd.log 2>&1 </dev/null &
+          for _ in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 2; done
+          docker info >/dev/null || { cat /var/log/dockerd.log; exit 1; }
+          cp -r distro/wsl /root/src
+          chmod -R u=rwX,go=rX /root/src
+          sh /root/src/build.sh amd64 /root/out
+          cp /root/out/*.tar.gz .
+          sha256sum ./*.tar.gz
+          pkill dockerd
+          '@
+          [IO.File]::WriteAllText("$PWD\build-image.sh", $script.Replace("`r", '') + "`n")
+          wsl -d Debian -u root --exec /bin/sh ./build-image.sh
+          if ($LASTEXITCODE) { throw "image build: $LASTEXITCODE" }
+          wsl --unregister Debian
+
+      - name: Install, check, uninstall
+        shell: pwsh
+        run: scripts/wsl/e2e.ps1 -Hobkeep .\hobkeep.exe -Image (Get-Item hobkeep-wsl-rootfs-amd64.tar.gz).FullName

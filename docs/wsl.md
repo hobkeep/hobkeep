@@ -76,6 +76,11 @@ The release's cosign signature on the image is a second, public check.
 The install itself does not need it, because the hash compiled into the
 signed hobkeep binary already pins the exact bytes.
 
+`wsl-e2e.yml` runs all of this on a real WSL2, on GitHub's Windows Server
+runner: it builds the image, installs it, checks the lockdown from inside
+(including trying to start a Windows program copied into the distro), and
+uninstalls. It does not cover desktop Windows 11 or a GPU.
+
 To take Debian security updates, bump the snapshot in
 `distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size
 to put in the pin.

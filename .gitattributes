@@ -1,3 +1,7 @@
+# LF everywhere, also in a Windows checkout: the WSL image is built from
+# distro/wsl, and a CRLF there would change its hash.
+* text=auto eol=lf
+
 # Fixtures are replayed byte-for-byte; never convert line endings.
 internal/hardware/testdata/** -text
 internal/recommend/testdata/** -text

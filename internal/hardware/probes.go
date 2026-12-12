@@ -41,7 +41,7 @@ const (
 	nvidiaQueryFields   = "index,name,memory.total,memory.free,driver_version,compute_cap"
 	windowsSystemRoot   = `C:\Windows`
 	maxProbeOutputBytes = 8 << 20
-	probeTimeout        = 15 * time.Second
+	probeTimeout        = 24 * time.Second // a first PowerShell start can take over 15 s
 )
 
 // windowsInventoryScript gathers everything Windows-side in one PowerShell

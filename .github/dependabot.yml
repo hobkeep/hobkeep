@@ -12,8 +12,9 @@ updates:
     commit-message:
       prefix: "deps"
 
-  # Pinned security scanners (govulncheck, gosec, gitleaks). Tool deps are
-  # recorded as indirect requires, so allow all dependency types here.
+  # Pinned security tools. Go may record them as indirect requires, so allow
+  # any dependency type, but only for the tools themselves: their libraries
+  # move with them, at the versions each tool was released with or newer.
   - package-ecosystem: gomod
     directory: /tools
     schedule:
@@ -21,7 +22,14 @@ updates:
     cooldown:
       default-days: 7
     allow:
-      - dependency-type: all
+      - dependency-name: "github.com/CycloneDX/cyclonedx-gomod"
+        dependency-type: all
+      - dependency-name: "github.com/securego/gosec/v2"
+        dependency-type: all
+      - dependency-name: "github.com/zricethezav/gitleaks/v8"
+        dependency-type: all
+      - dependency-name: "golang.org/x/vuln"
+        dependency-type: all
     groups:
       scanners:
         patterns: ["*"]

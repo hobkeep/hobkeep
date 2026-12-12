@@ -116,8 +116,10 @@ home that may only talk to the engine's socket.
 - `hobkeep doctor` checks the Windows side and then runs doctor inside the
   distro.
 
-Not supported yet: an NVIDIA GPU in the distro (models run on the CPU), and
-keeping models on another drive.
+An NVIDIA GPU is passed in by WSL and used when there is one; see
+[gpu.md](gpu.md#on-windows). This has not yet been run on a real card.
+
+Not supported yet: keeping models on another drive.
 
 To take Debian security updates, bump the snapshot in
 `distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size

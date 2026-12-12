@@ -47,6 +47,13 @@ WantedBy=default.target
 `, User, dockerdRootless)
 }
 
+// tmpfiles makes the folder for GPU descriptions (CDI) early at every boot.
+// Rootless Docker sees only what is in /run when it starts, so a folder
+// that NVIDIA's service creates later would stay invisible to it.
+const tmpfiles = `# Written by hobkeep system install. Removed by hobkeep system uninstall.
+d /run/cdi 0755 root root -
+`
+
 // engineUnit is the engine, a system service running as the service user.
 // The socket directory is group-owned by Group (0750), so members of Group
 // can reach the engine and no one else can. The sandbox hides /home,
@@ -61,6 +68,9 @@ func engineUnit(uid int) string {
 		"Documentation=https://github.com/hobkeep/hobkeep/blob/main/docs/service-user.md",
 		fmt.Sprintf("Requires=user@%d.service", uid),
 		fmt.Sprintf("After=user@%d.service", uid),
+		// NVIDIA's service that describes the GPU to Docker, where it is
+		// installed: up must not run before it and settle for the CPU.
+		"After=nvidia-cdi-refresh.service",
 		"",
 		"[Service]",
 		"Type=simple",

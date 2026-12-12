@@ -182,6 +182,7 @@ func TestInstall(t *testing.T) {
 		"useradd --system --user-group --groups hobkeep --home-dir /var/lib/hobkeep --create-home --shell /usr/sbin/nologin --comment hobkeep service _hobkeep",
 		"usermod --add-subuids 196608-262143 --add-subgids 196608-262143 _hobkeep",
 		"gpasswd --add muz hobkeep",
+		"systemd-tmpfiles --create /etc/tmpfiles.d/hobkeep.conf",
 		"loginctl enable-linger _hobkeep",
 		"systemctl --user --machine=_hobkeep@ daemon-reload",
 		"systemctl --user --machine=_hobkeep@ enable --now hobkeep-docker.service",
@@ -191,7 +192,7 @@ func TestInstall(t *testing.T) {
 	if !slices.Equal(f.calls, want) {
 		t.Fatalf("calls:\n%s\nwant:\n%s", strings.Join(f.calls, "\n"), strings.Join(want, "\n"))
 	}
-	for p, mode := range map[string]os.FileMode{BinaryPath: 0o755, EngineUnitAt: 0o644, DockerUnitAt: 0o644, ManifestPath: 0o600, HomeDir: 0o700} {
+	for p, mode := range map[string]os.FileMode{BinaryPath: 0o755, EngineUnitAt: 0o644, DockerUnitAt: 0o644, TmpfilesAt: 0o644, ManifestPath: 0o600, HomeDir: 0o700} {
 		fi, err := os.Stat(filepath.Join(o.Root, p))
 		if err != nil {
 			t.Fatal(err)
@@ -207,7 +208,7 @@ func TestInstall(t *testing.T) {
 		"User=_hobkeep", "Group=hobkeep", "ProtectHome=tmpfs", "BindPaths=" + run,
 		"DOCKER_HOST=unix://" + run + "/docker.sock", "Requires=user@" + strings.TrimPrefix(run, "/run/user/") + ".service", "NoNewPrivileges=yes", "CapabilityBoundingSet=\n",
 		"ProtectSystem=strict", "ReadWritePaths=/var/lib/hobkeep", "RuntimeDirectoryMode=0750",
-		"HOBKEEP_SOCKET_GROUP=hobkeep", "ExecStart=/usr/local/lib/hobkeep/hobkeep engine",
+		"HOBKEEP_SOCKET_GROUP=hobkeep", "After=nvidia-cdi-refresh.service", "ExecStart=/usr/local/lib/hobkeep/hobkeep engine",
 	} {
 		if !strings.Contains(string(unit), line) {
 			t.Errorf("engine unit lacks %q", line)
@@ -247,7 +248,7 @@ func TestUninstallRestores(t *testing.T) {
 		!slices.Equal(f.read("subuid"), baseSubuid) || !slices.Equal(f.read("subgid"), baseSubuid) {
 		t.Fatalf("account files not restored:\n%v\n%v\n%v", f.read("passwd"), f.read("group"), f.read("subuid"))
 	}
-	for _, p := range []string{BinaryPath, BinaryDir, EngineUnitAt, DockerUnitAt, ManifestPath, ManifestDir, HomeDir} {
+	for _, p := range []string{BinaryPath, BinaryDir, EngineUnitAt, DockerUnitAt, TmpfilesAt, ManifestPath, ManifestDir, HomeDir} {
 		if _, err := os.Lstat(filepath.Join(o.Root, p)); !os.IsNotExist(err) {
 			t.Errorf("%s left behind", p)
 		}

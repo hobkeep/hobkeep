@@ -54,8 +54,9 @@ type stackDeps struct {
 
 func defaultStackDeps() *stackDeps {
 	return &stackDeps{
-		home:       home.Default,
-		docker:     func(ctx context.Context) (stack.Docker, error) { return dockercli.Find(ctx) },
+		home: home.Default,
+		docker: waitForDocker(func(ctx context.Context) (stack.Docker, error) { return dockercli.Find(ctx) },
+			time.Now().Add(dockerGrace), time.Second),
 		executable: os.Executable,
 		up:         stack.Up,
 		down:       stack.Down,
@@ -69,6 +70,36 @@ func defaultStackDeps() *stackDeps {
 		},
 		autoCheck: true,
 		pull:      models.Pull,
+	}
+}
+
+const (
+	// dockerGrace is how long after the engine starts Docker may still be
+	// starting. Both start at boot, and the engine is ready first.
+	dockerGrace = time.Minute
+	// dockerWait caps the wait for requests whose client gives up after 30
+	// seconds (all but up).
+	dockerWait = 20 * time.Second
+)
+
+// waitForDocker makes find retry while the daemon does not answer, until
+// the deadline. After that, or for any other error, it fails at once.
+func waitForDocker(find func(context.Context) (stack.Docker, error), until time.Time, every time.Duration) func(context.Context) (stack.Docker, error) {
+	return func(ctx context.Context) (stack.Docker, error) {
+		for {
+			d, err := find(ctx)
+			if err == nil {
+				return d, nil
+			}
+			if !errors.Is(err, dockercli.ErrNotReachable) || !time.Now().Before(until) {
+				return nil, err
+			}
+			select {
+			case <-ctx.Done():
+				return nil, err
+			case <-time.After(every):
+			}
+		}
 	}
 }
 
@@ -142,6 +173,8 @@ func (s *Server) handleUp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
 		return
 	}
+	// Up may wait for Docker, then takes minutes: no write deadline.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	d, err := s.stack.docker(r.Context())
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})
@@ -240,7 +273,9 @@ func (s *Server) handleDown(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
 		return
 	}
-	d, err := s.stack.docker(r.Context())
+	dctx, cancel := context.WithTimeout(r.Context(), dockerWait)
+	defer cancel()
+	d, err := s.stack.docker(dctx)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})
 		return
@@ -254,7 +289,9 @@ func (s *Server) handleDown(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	d, err := s.stack.docker(r.Context())
+	dctx, cancel := context.WithTimeout(r.Context(), dockerWait)
+	defer cancel()
+	d, err := s.stack.docker(dctx)
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: err.Error()})
 		return
@@ -506,7 +543,9 @@ func (s *Server) handleDoctor(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.stack.busy.Unlock()
 	env := doctor.Env{Root: root, SkipEgress: skip}
-	if d, err := s.stack.docker(r.Context()); err == nil {
+	dctx, cancel := context.WithTimeout(r.Context(), dockerWait)
+	defer cancel()
+	if d, err := s.stack.docker(dctx); err == nil {
 		env.Docker = d
 	}
 	if doctor.InWSL() {

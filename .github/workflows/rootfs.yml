@@ -135,7 +135,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes "Draft: release notes to follow."
+          # release.yml creates the draft release; creating it here too
+          # could race into two drafts for one tag. Wait for it instead.
+          for _ in $(seq 40); do
+            gh release view "$TAG" >/dev/null 2>&1 && break
+            sleep 30
+          done
+          gh release view "$TAG" >/dev/null
           gh release upload "$TAG" --clobber \
             out/hobkeep-wsl-rootfs-$ARCH.tar.gz \
             out/hobkeep-wsl-rootfs-$ARCH.tar.gz.sha256 \

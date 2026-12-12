@@ -44,7 +44,7 @@ if [ "$got" != "$docker_fpr" ]; then
 fi
 
 packages="systemd systemd-sysv dbus dbus-user-session libpam-systemd \
-ca-certificates iproute2 iptables uidmap slirp4netns \
+ca-certificates procps iproute2 iptables uidmap slirp4netns \
 docker-ce=$docker_version docker-ce-cli=$docker_version \
 docker-ce-rootless-extras=$docker_version containerd.io=$containerd_version \
 docker-compose-plugin=$compose_version"

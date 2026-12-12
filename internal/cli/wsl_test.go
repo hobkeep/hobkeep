@@ -88,6 +88,9 @@ type cliWSL struct {
 	wedged          bool // a restart does not help either
 	engineDown      bool // the service was installed but its engine is not running
 	hobkeep         func(args []string, out io.Writer) error
+	fstab           string
+	mounted         bool
+	noMount         bool // mounting the models folder fails
 }
 
 // Attach plays the distro for wsl.Session.
@@ -97,6 +100,10 @@ func (w *cliWSL) Attach(_ context.Context, in io.Reader, out, _ io.Writer, args 
 	switch prog[0] {
 	case "/usr/bin/dd":
 		b, err := io.ReadAll(in)
+		if prog[1] == "of=/etc/fstab" {
+			w.fstab = string(b)
+			return err
+		}
 		if w.corrupt {
 			b = append(b, 'x')
 		}
@@ -121,6 +128,14 @@ func (w *cliWSL) Background(args ...string) error {
 func (w *cliWSL) inside(prog []string) ([]byte, error) {
 	if prog[0] == "/usr/bin/test" && prog[1] == "-S" && w.engineDown {
 		return nil, errors.New("exit status 1")
+	}
+	switch prog[0] {
+	case "/usr/bin/id":
+		return []byte("995\n"), nil
+	case "/usr/bin/mountpoint":
+		if !w.mounted {
+			return nil, errors.New("exit status 32")
+		}
 	}
 	if prog[0] == "/usr/bin/sha256sum" {
 		b := w.service
@@ -150,6 +165,7 @@ func (w *cliWSL) Run(_ context.Context, args ...string) ([]byte, error) {
 		return w.inside(args[7:])
 	case "--terminate":
 		w.terminated = true
+		w.mounted = strings.Contains(w.fstab, " drvfs ") && !w.noMount
 		w.engineDown = w.wedged
 	}
 	return nil, nil

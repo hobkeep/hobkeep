@@ -111,7 +111,7 @@ home that may only talk to the engine's socket.
 - `hobkeep down` stops the stack and then the distro, which gives its
   memory back to Windows.
 - The distro's disk is a file on your Windows drive that grows as needed, so
-  `storage` shows a virtual 1 TB. `hobkeep models pull` and
+  `storage` shows a virtual 1 TB for it. `hobkeep models pull` and
   `hobkeep models choose` go by the real space on the Windows drive.
 - The stack does not start with Windows; run `hobkeep up` after a restart.
 - `hobkeep doctor` checks the Windows side and then runs doctor inside the
@@ -119,8 +119,6 @@ home that may only talk to the engine's socket.
 
 An NVIDIA GPU is passed in by WSL and used when there is one; see
 [gpu.md](gpu.md#on-windows). This has not yet been run on a real card.
-
-Not supported yet: keeping models on another drive.
 
 To take Debian security updates, bump the snapshot in
 `distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size
@@ -153,20 +151,39 @@ GPU access is not affected: WSL injects the NVIDIA libraries at
 
 ## A models folder on a Windows drive
 
-`hobkeep wsl fstab 'E:\hobkeep-models' /var/lib/hobkeep/data/models --uid N --gid N`
-prints the fstab line that mounts that one folder (never a whole drive)
-with drvfs:
+By default models are in the distro's own disk, on the Windows drive that
+holds the hobkeep folder. To keep them on another drive:
 
+```powershell
+hobkeep storage set-models-dir E:\hobkeep-models
+hobkeep models pull ...
+hobkeep up
 ```
-E:/hobkeep-models /var/lib/hobkeep/data/models drvfs metadata,uid=N,gid=N,umask=077,fmask=077,dmask=077,noexec,nosuid,nodev 0 0
-```
 
-Spaces, `#` and backslashes are escaped. Control characters, `.` and `..`
-segments, UNC paths and bare drives are refused, so a path cannot inject a
-second fstab line.
+`default` instead of a folder goes back. Models are not moved, so the
+current folder must be empty first.
 
-drvfs goes through the 9P bridge and is slow for multi-GB files. An ext4
-VHDX on the chosen drive is faster; it is planned.
+- hobkeep.exe creates the folder, private to you and with its marker. The
+  distro gets only its `models` subfolder, never the whole drive, mounted
+  with drvfs through `/etc/fstab`:
+
+  ```
+  E:/hobkeep-models/models /var/lib/hobkeep/windows-models drvfs metadata,uid=N,gid=N,umask=077,fmask=077,dmask=077,noexec,nosuid,nodev,nofail 0 0
+  ```
+
+- Spaces, `#` and backslashes are escaped. Control characters, `.` and
+  `..` segments, UNC paths and bare drives are refused, so a path cannot
+  inject a second fstab line.
+- The change restarts the distro, because containers see only what was
+  mounted before Docker started.
+- If the drive is not connected, `hobkeep up` says so. It never falls back
+  to the distro's disk. Connect the drive and run `hobkeep up` again.
+- The drive should be NTFS. exFAT keeps no permissions and is refused.
+- drvfs goes through a bridge (9P), so models load more slowly than from
+  the distro's disk. On a hard disk or USB drive the drive itself is
+  usually the limit.
+- `hobkeep uninstall` asks before it deletes the folder, and keeps it with
+  `--yes`.
 
 ## Hyper-V firewall (Windows 11 22H2 and later)
 

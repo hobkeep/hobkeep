@@ -42,7 +42,7 @@ func TestCheckConf(t *testing.T) {
 
 func TestFstabLine(t *testing.T) {
 	got, err := FstabLine(`e:\AI Models\hobkeep`, "/var/lib/hobkeep/models", 999, 998)
-	want := `E:/AI\040Models/hobkeep /var/lib/hobkeep/models drvfs metadata,uid=999,gid=998,umask=077,fmask=077,dmask=077,noexec,nosuid,nodev 0 0`
+	want := `E:/AI\040Models/hobkeep /var/lib/hobkeep/models drvfs metadata,uid=999,gid=998,umask=077,fmask=077,dmask=077,noexec,nosuid,nodev,nofail 0 0`
 	if err != nil || got != want {
 		t.Fatalf("%s %v\nwant %s", got, err, want)
 	}

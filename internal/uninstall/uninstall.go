@@ -322,6 +322,10 @@ func (r *run) undoModelsDir(e manifest.Entry, it Item) Item {
 		it.Action = ActionPlanned
 		return it
 	}
+	if r.opts.WSL != nil {
+		// On Windows the distro may have the folder mounted.
+		_ = wsl.Stop(r.ctx, r.opts.WSL)
+	}
 	if err := os.RemoveAll(e.ID); err != nil { // RemoveAll never follows symlinks inside
 		it.Action, it.Reason = ActionFailed, err.Error()
 		return it

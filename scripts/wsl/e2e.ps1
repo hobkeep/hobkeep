@@ -131,6 +131,34 @@ foreach ($i in 1..$ColdStarts) {
     Assert ($code -eq 0) "up after a cold start ($i)"
     Assert ((Chat $key).StatusCode -eq 200) 'it answers after a cold start'
 }
+
+# Models on a Windows drive: refused while there are models, then used for
+# the download and the answer, after a cold start too.
+$drive = Join-Path $env:RUNNER_TEMP 'hobkeep models'
+& $Hobkeep storage set-models-dir $drive
+Assert ($LASTEXITCODE -ne 0) 'another models folder is refused while there are models'
+Inside 'rm -f /var/lib/hobkeep/data/models/*.gguf'
+& $Hobkeep storage set-models-dir $drive
+$code = $LASTEXITCODE
+if ($code) { Diagnose }
+Assert ($code -eq 0) 'storage set-models-dir on a Windows drive'
+Inside 'cat /etc/fstab; grep windows-models /proc/mounts; ls -la /var/lib/hobkeep/windows-models'
+& $Hobkeep storage
+& $Hobkeep models pull stories15m-q4_0
+Assert ($LASTEXITCODE -eq 0) 'models pull to the Windows drive'
+$file = Join-Path $drive 'models\stories15M-q4_0.gguf'
+Assert ((Get-FileHash $file).Hash -eq '66967FBECE6DBE97886593FDBB73589584927E29119EC31F08090732D1861739') 'the model is on the Windows drive, intact'
+foreach ($i in 1..2) {
+    & $Hobkeep up --port $port
+    $code = $LASTEXITCODE
+    if ($code) { Diagnose }
+    Assert ($code -eq 0) "up with models on the Windows drive ($i)"
+    Assert ((Chat $key).StatusCode -eq 200) 'it answers from a model on the Windows drive'
+    & $Hobkeep down
+    Assert ($LASTEXITCODE -eq 0) 'down'
+}
+Assert (-not (Inside 'ls /mnt/c 2>/dev/null')) 'no other Windows folder is visible'
+
 & $Hobkeep nonsense 2>$null
 Assert ($LASTEXITCODE -ne 0) 'a bad command fails'
 
@@ -139,5 +167,7 @@ Assert ($LASTEXITCODE -eq 0) 'uninstall'
 Assert ((Distros) -notcontains 'hobkeep') 'the distro is gone'
 Assert ((Inbound) -eq $before) "the firewall is back to $before"
 Assert (-not (Test-Path $env:HOBKEEP_HOME)) 'the hobkeep folder is gone'
+Assert (Test-Path $file) 'models on another drive are kept without a yes'
+Remove-Item -Recurse -Force $drive
 Write-Host 'WSL end-to-end: all checks passed'
 exit 0

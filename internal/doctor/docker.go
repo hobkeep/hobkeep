@@ -32,7 +32,14 @@ type Container struct {
 		ReadonlyRootfs bool     `json:"ReadonlyRootfs"`
 		SecurityOpt    []string `json:"SecurityOpt"`
 		Binds          []string `json:"Binds"`
-		PortBindings   map[string][]struct {
+		Devices        []struct {
+			PathOnHost string `json:"PathOnHost"`
+		} `json:"Devices"`
+		DeviceRequests []struct {
+			Driver    string   `json:"Driver"`
+			DeviceIDs []string `json:"DeviceIDs"`
+		} `json:"DeviceRequests"`
+		PortBindings map[string][]struct {
 			HostIP   string `json:"HostIp"`
 			HostPort string `json:"HostPort"`
 		} `json:"PortBindings"`
@@ -147,6 +154,15 @@ func CheckContainers(cs []Container, rootless bool) []Result {
 		for what, mode := range map[string]string{"network": h.NetworkMode, "pid": h.PidMode, "ipc": h.IpcMode, "userns": h.UsernsMode} {
 			if mode == "host" {
 				add("shares the host's %s namespace", what)
+			}
+		}
+		for _, dev := range h.Devices {
+			add("has host device %s", dev.PathOnHost)
+		}
+		for _, r := range h.DeviceRequests {
+			// The one device hobkeep attaches: the GPU, to the runtime.
+			if n != stack.ServiceRuntime || r.Driver != "cdi" || !slices.Equal(r.DeviceIDs, []string{stack.NVIDIADevice}) {
+				add("has device %s %v", r.Driver, r.DeviceIDs)
 			}
 		}
 		if !h.ReadonlyRootfs {

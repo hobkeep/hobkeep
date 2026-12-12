@@ -83,6 +83,9 @@ func Profile(r hardware.Report, o Options) Machine {
 			continue
 		}
 		bw, ok := gpuBandwidth(g.Model)
+		if !ok && o.anyGPU {
+			bw, ok = 200, true
+		}
 		if !ok {
 			continue // no bandwidth figure: cannot estimate, so not recommended
 		}

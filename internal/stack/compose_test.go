@@ -51,10 +51,14 @@ func TestGolden(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		bootstrap bool
-	}{{"steady", false}, {"bootstrap", true}} {
+		nvidia    bool
+	}{{"steady", false, false}, {"bootstrap", true, false}, {"nvidia", false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := testParams(t)
 			p.Bootstrap = tc.bootstrap
+			if p.NVIDIA = tc.nvidia; tc.nvidia {
+				p.Models[0].Flags = []string{"--n-gpu-layers", "999", "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"}
+			}
 			f, err := Generate(p)
 			if err != nil {
 				t.Fatal(err)
@@ -84,9 +88,10 @@ func TestGolden(t *testing.T) {
 // no future change to the generator can quietly weaken it.
 func TestBaseline(t *testing.T) {
 	linuxPaths(t)
-	for _, bootstrap := range []bool{false, true} {
+	for _, tc := range []struct{ bootstrap, nvidia bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+		bootstrap := tc.bootstrap
 		p := testParams(t)
-		p.Bootstrap = bootstrap
+		p.Bootstrap, p.NVIDIA = bootstrap, tc.nvidia
 		f, err := Generate(p)
 		if err != nil {
 			t.Fatal(err)
@@ -121,10 +126,15 @@ func TestBaseline(t *testing.T) {
 			if so, _ := s["security_opt"].([]any); !slices.Contains(so, any("no-new-privileges:true")) {
 				fail("no-new-privileges missing")
 			}
-			for _, k := range []string{"privileged", "network_mode", "pid", "ipc", "devices", "userns_mode"} {
+			for _, k := range []string{"privileged", "network_mode", "pid", "ipc", "userns_mode", "gpus", "deploy", "runtime"} {
 				if _, ok := s[k]; ok {
 					fail("%s set", k)
 				}
+			}
+			// The GPU goes to the runtime, through CDI, and nowhere else.
+			devs, _ := s["devices"].([]any)
+			if want := tc.nvidia && name == ServiceRuntime; want != (len(devs) == 1 && devs[0] == NVIDIADevice) || (!want && len(devs) > 0) {
+				fail("devices %v", devs)
 			}
 			img, _ := s["image"].(string)
 			if img != p.RuntimeImage && !strings.Contains(img, "@sha256:") {
@@ -162,6 +172,8 @@ func TestGenerateRejects(t *testing.T) {
 		"root user str": func(p *Params) { p.User = "root" },
 		"model path":    func(p *Params) { p.Models = []Model{{Name: "x", File: "../etc/passwd.gguf", Context: 2048}} },
 		"model flag":    func(p *Params) { p.Models = []Model{{Name: "x", File: "a.gguf --rpc evil", Context: 2048}} },
+		"gpu flag":      func(p *Params) { p.Models[0].Flags = []string{"--n-gpu-layers", "9; --rpc evil"} },
+		"flag path":     func(p *Params) { p.Models[0].Flags = []string{"--log-file", "x"} },
 		"dup model":     func(p *Params) { p.Models = append(p.Models, p.Models[0]) },
 	} {
 		p := testParams(t)

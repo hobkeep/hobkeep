@@ -20,6 +20,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/edge"
+	"github.com/hobkeep/hobkeep/internal/hardware"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
@@ -46,6 +47,8 @@ type Options struct {
 	// (normally os.Executable()).
 	Executable string
 	Out        io.Writer
+	// Hardware detects the machine; nil means the real one.
+	Hardware func(context.Context) hardware.Report
 	// HealthTimeout bounds each wait for a service; zero means 5 minutes.
 	HealthTimeout time.Duration
 }
@@ -58,6 +61,8 @@ type UpResult struct {
 	ChatURL       string   `json:"chat_url"`
 	APIURL        string   `json:"api_url"`
 	Models        []string `json:"models"`
+	// GPU is the GPU models run on; empty means the CPU.
+	GPU string `json:"gpu,omitempty"`
 }
 
 // Up prepares the hobkeep directory, secrets, keys and config, and starts
@@ -142,7 +147,19 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 		return nil, err
 	}
 
+	detect := o.Hardware
+	if detect == nil {
+		detect = func(ctx context.Context) hardware.Report { return hardware.Detect(ctx, hardware.DefaultSources()) }
+	}
+	hw := detect(ctx)
+	gpu := pickGPU(ctx, d, out, hw)
+	models, err = tune(out, o.Root, hw, gpu != "", models)
+	if err != nil {
+		return nil, err
+	}
+
 	res := &UpResult{
+		GPU:        gpu,
 		AdminEmail: o.AdminEmail,
 		ChatURL:    fmt.Sprintf("http://%s.%s:%d", edge.SubChat, edge.DefaultDomain, o.Port),
 		APIURL:     fmt.Sprintf("http://%s.%s:%d/v1", edge.SubAPI, edge.DefaultDomain, o.Port),
@@ -150,7 +167,7 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	for _, mo := range models {
 		res.Models = append(res.Models, mo.Name)
 	}
-	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, AdminEmail: o.AdminEmail}
+	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, NVIDIA: gpu != "", AdminEmail: o.AdminEmail}
 
 	secretKey, err := st.Read(secrets.WebUISecretKey)
 	if err != nil {
@@ -353,7 +370,7 @@ func apply(ctx context.Context, d Docker, m *manifest.Manifest, l home.Layout, p
 		seqs = append(seqs, seq)
 	}
 	args := []string{"compose", "--project-name", Project, "--file", filepath.Join(l.Config, "compose.json"), "up", "--detach", "--remove-orphans", "--pull", "missing"}
-	if _, err := d.Run(ctx, 15*time.Minute, args...); err != nil {
+	if _, err := d.Run(ctx, pullTimeout, args...); err != nil {
 		return err
 	}
 	for _, s := range seqs {
@@ -363,6 +380,10 @@ func apply(ctx context.Context, d Docker, m *manifest.Manifest, l home.Layout, p
 	}
 	return nil
 }
+
+// pullTimeout bounds a start that has to pull the images first: about
+// 5 GB with the CUDA runtime.
+const pullTimeout = 60 * time.Minute
 
 // waitWebUI waits for Open WebUI to answer its health endpoint from inside
 // its own container (nothing is published during bootstrap).

@@ -81,3 +81,4 @@ try {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
 Write-Host "install.ps1: all tests passed on PowerShell $($PSVersionTable.PSVersion)"
+exit 0 # not the fake cosign's last exit code

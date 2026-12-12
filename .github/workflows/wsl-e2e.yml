@@ -17,6 +17,7 @@ on:
       - "internal/uninstall/**"
       - "internal/cli/windows.go"
       - "internal/system/**"
+      - "internal/engine/**"
       - "scripts/wsl/**"
       - ".github/workflows/wsl-e2e.yml"
   pull_request:

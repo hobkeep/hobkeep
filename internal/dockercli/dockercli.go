@@ -26,6 +26,9 @@ type Client struct {
 	path string
 }
 
+// ErrNotReachable means docker is installed but its daemon does not answer.
+var ErrNotReachable = errors.New("docker daemon not reachable")
+
 // Find returns a Client if docker is installed and the daemon answers, or
 // an error saying which.
 func Find(ctx context.Context) (*Client, error) {
@@ -33,7 +36,7 @@ func Find(ctx context.Context) (*Client, error) {
 		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() {
 			c := &Client{path: p}
 			if _, err := c.Run(ctx, time.Minute, "version", "--format", "{{.Server.Version}}"); err != nil {
-				return nil, fmt.Errorf("docker daemon not reachable: %w", err)
+				return nil, fmt.Errorf("%w: %w", ErrNotReachable, err)
 			}
 			return c, nil
 		}

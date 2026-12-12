@@ -85,6 +85,7 @@ hk storage
 # Every check passes on the service install, the live egress probe
 # included (rootless Docker as _hobkeep).
 hk doctor || fail "hobkeep doctor found a failing check on the service install"
+hk doctor --json | jq -e '.results[] | select(.id=="egress") | .status=="pass"' || fail "the live egress probe did not pass"
 hk storage estimate stories15m-q4_0
 hk up --port "$port"
 

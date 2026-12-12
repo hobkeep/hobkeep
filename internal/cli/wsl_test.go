@@ -19,6 +19,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/storage"
 	"github.com/hobkeep/hobkeep/internal/wsl"
 )
 
@@ -375,6 +376,16 @@ func TestWindowsForwardsToTheDistro(t *testing.T) {
 	}
 	if out, err := run("models", "pull", "x"); err != nil || out != "inside: models pull x\n" || w.terminated {
 		t.Fatalf("pull: %q %v", out, err)
+	}
+	oldVol := windowsVolume
+	windowsVolume = func(string) (storage.Volume, error) {
+		return storage.Volume{Total: 100 << 30, Free: 1 << 30}, nil
+	}
+	n := len(w.attached)
+	_, err = run("models", "pull", "stories15m-q4_0")
+	windowsVolume = oldVol
+	if err == nil || !strings.Contains(err.Error(), "Windows drive") || len(w.attached) != n {
+		t.Fatalf("pull on a full Windows drive: %v", err)
 	}
 	if _, err := run("down"); err != nil || !w.terminated {
 		t.Fatalf("down: %v, terminated %v", err, w.terminated)

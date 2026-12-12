@@ -84,7 +84,7 @@ egress point, the Windows (WSL2) and macOS splits, and what is still planned.
 | Platform | State |
 |---|---|
 | Linux | First-class |
-| Windows 11 with WSL2 | **Experimental.** The CLI, the installer, the locked-down WSL distro and the stack inside it are tested in CI; no GPU support there yet, and not tested on desktop Windows 11 |
+| Windows 11 with WSL2 | **Experimental.** The CLI, the installer, the locked-down WSL distro and the stack inside it are tested in CI; not yet tested on desktop Windows 11 or with a real NVIDIA card |
 | macOS on Apple Silicon | Planned for v0.2; the CLI works |
 
 ## Security

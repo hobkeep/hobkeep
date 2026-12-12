@@ -13,8 +13,9 @@ by [`distro/wsl/build.sh`](../distro/wsl/build.sh):
 - **Pinned inputs.** The builder image by digest, every Debian package
   from one snapshot.debian.org timestamp, Docker's packages
   (`docker-ce`, `docker-ce-rootless-extras`, `containerd.io`) by exact
-  version from Docker's repo, checked against Docker's vendored key and
-  its fingerprint, and the clock by `SOURCE_DATE_EPOCH`.
+  version from Docker's repo and, on x86, `nvidia-container-toolkit-base`
+  from NVIDIA's, each checked against the vendored key and its
+  fingerprint, and the clock by `SOURCE_DATE_EPOCH`.
 - **Reproducible.** Two builds of the same commit give the same bytes.
   CI builds it twice and compares, so anyone can rebuild it and check.
 - **Pinned in the binary.** The tarball's SHA-256 and size are in

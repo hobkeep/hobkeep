@@ -46,7 +46,7 @@ nvidia-smi                         # the driver works on Windows
 nvidia-smi                         # while it answers: memory in use goes up
 ```
 
-If `up` says `Runs on: CPU`, these show where it stops:
+If `up` says `Runs on: the CPU`, these show where it stops:
 
 ```powershell
 wsl -d hobkeep -u root -- /usr/lib/wsl/lib/nvidia-smi

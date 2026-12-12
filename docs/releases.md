@@ -34,6 +34,10 @@ nothing else. The Windows script adds its folder to your user PATH.
 Reading a script before piping it to a shell is always wise. Both are
 short.
 
+`installers.yml` runs both scripts on GitHub's Linux, macOS and Windows
+runners (Windows PowerShell 5.1 and PowerShell 7) against a stand-in
+release, including tampered and unsigned ones.
+
 ### Verifying by hand
 
 ```bash

@@ -59,19 +59,3 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: scripts/install/test.ps1 dist
-
-      # Temporary probe: what WSL can this runner do?
-      - name: WSL probe
-        if: runner.os == 'Windows'
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $env:WSL_UTF8 = '1'
-          wsl --version
-          wsl --status
-          wsl --list --verbose
-          (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
-          (Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled
-          Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue
-          [Environment]::OSVersion.Version
-          exit 0

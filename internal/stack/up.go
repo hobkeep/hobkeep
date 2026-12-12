@@ -70,7 +70,7 @@ type UpResult struct {
 // Compose converge.
 func Up(ctx context.Context, o Options) (*UpResult, error) {
 	if runtime.GOOS != "linux" {
-		return nil, errors.New("hobkeep up runs on Linux in v0.1 (on Windows it runs inside the hobkeep WSL distro, coming in a later release)")
+		return nil, errors.New("hobkeep up runs on Linux, and on Windows inside the hobkeep WSL distro; macOS comes in v0.2")
 	}
 	if o.Port == 0 {
 		o.Port = edge.DefaultPort

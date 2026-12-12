@@ -248,6 +248,9 @@ func newStorageSetCmd(o *options) *cobra.Command {
 			"go back to it.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if hostOS == "windows" {
+				return errors.New("on Windows the models are kept in the distro's disk; another folder is not supported yet")
+			}
 			path, err := filepath.Abs(args[0])
 			if err != nil {
 				return err

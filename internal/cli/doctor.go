@@ -44,12 +44,14 @@ func newDoctorCmd(o *options) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				env := doctor.Env{Root: root, SkipEgress: skipEgress}
-				dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				if d, err := stackDocker(dctx); err == nil {
-					env.Docker = d
+				env := doctor.Env{Root: root, SkipEgress: skipEgress, NoDocker: hostOS == "windows"}
+				if !env.NoDocker {
+					dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+					if d, err := stackDocker(dctx); err == nil {
+						env.Docker = d
+					}
+					cancel()
 				}
-				cancel()
 				if doctor.InWSL() {
 					env.WSLConf = func() ([]byte, error) { return os.ReadFile("/etc/wsl.conf") }
 				}
@@ -65,6 +67,7 @@ func newDoctorCmd(o *options) *cobra.Command {
 			hcancel()
 			if hostOS == "windows" {
 				rep.Results = append(rep.Results, doctor.CheckWindows(ctx, wslRunner, psRunner)...)
+				rep.Results = append(rep.Results, distroDoctor(ctx, skipEgress)...)
 			}
 			if asJSON {
 				if err := writeJSON(cmd.OutOrStdout(), rep); err != nil {

@@ -70,7 +70,7 @@ type UpResult struct {
 // Compose converge.
 func Up(ctx context.Context, o Options) (*UpResult, error) {
 	if runtime.GOOS != "linux" {
-		return nil, errors.New("hobkeep up runs on Linux in v0.1 (on Windows it runs inside the hobkeep WSL distro, coming in a later release)")
+		return nil, errors.New("hobkeep up runs on Linux, and on Windows inside the hobkeep WSL distro; macOS comes in v0.2")
 	}
 	if o.Port == 0 {
 		o.Port = edge.DefaultPort
@@ -316,6 +316,11 @@ func buildRuntimeImage(ctx context.Context, d Docker, m *manifest.Manifest, exe 
 	}
 	defer os.RemoveAll(dir)
 	if err := os.WriteFile(filepath.Join(dir, "hobkeep"), b, 0o755); err != nil { // #nosec G306 G703 -- fixed name in a private temp dir
+		return "", err
+	}
+	// The service runs with umask 0077, which would leave the binary
+	// unreadable to the unprivileged user the image runs it as.
+	if err := os.Chmod(filepath.Join(dir, "hobkeep"), 0o755); err != nil { // #nosec G302 -- an executable in a private temp dir
 		return "", err
 	}
 	df := "FROM scratch\nCOPY hobkeep /hobkeep\nUSER 65532:65532\nENTRYPOINT [\"/hobkeep\"]\n"

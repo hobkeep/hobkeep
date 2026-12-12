@@ -1,7 +1,7 @@
 name: wsl-e2e
 
 # Installs the hobkeep WSL distro on a real WSL2 (GitHub's Windows runner),
-# checks its lockdown and uninstalls it. The image is built on the same
+# checks its lockdown, runs the stack in it and uninstalls it. The image is built on the same
 # machine inside a throwaway Debian distro; hobkeep's compiled-in hash
 # decides whether it is the right one.
 #
@@ -15,6 +15,8 @@ on:
       - "internal/wsl/**"
       - "internal/cli/wsl.go"
       - "internal/uninstall/**"
+      - "internal/cli/windows.go"
+      - "internal/system/**"
       - "scripts/wsl/**"
       - ".github/workflows/wsl-e2e.yml"
   pull_request:
@@ -35,7 +37,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       WSL_UTF8: "1"
     steps:
@@ -50,8 +52,12 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build hobkeep.exe
-        run: go build -trimpath -o hobkeep.exe ./cmd/hobkeep
+      - name: Build hobkeep.exe and the Linux hobkeep
+        shell: bash
+        run: |
+          export CGO_ENABLED=0
+          go build -trimpath -o hobkeep.exe ./cmd/hobkeep
+          GOOS=linux go build -trimpath -o hobkeep-linux-amd64 ./cmd/hobkeep
 
       - name: Build the image in a throwaway Debian
         shell: pwsh
@@ -78,6 +84,6 @@ jobs:
           if ($LASTEXITCODE) { throw "image build: $LASTEXITCODE" }
           wsl --unregister Debian
 
-      - name: Install, check, uninstall
+      - name: Install, check, run the stack, uninstall
         shell: pwsh
-        run: scripts/wsl/e2e.ps1 -Hobkeep .\hobkeep.exe -Image (Get-Item hobkeep-wsl-rootfs-amd64.tar.gz).FullName
+        run: scripts/wsl/e2e.ps1 -Hobkeep .\hobkeep.exe -Image (Get-Item hobkeep-wsl-rootfs-amd64.tar.gz).FullName -LinuxBinary (Get-Item hobkeep-linux-amd64).FullName

@@ -67,6 +67,9 @@ func (r Report) Counts() map[Status]int {
 type Env struct {
 	// Root is the hobkeep directory.
 	Root string
+	// NoDocker leaves out the Docker checks (on Windows the stack's Docker
+	// is inside the distro, which runs its own doctor).
+	NoDocker bool
 	// Docker runs the docker CLI; nil when Docker is unavailable.
 	Docker stack.Docker
 	// WSLConf reads /etc/wsl.conf; nil when not inside WSL.
@@ -86,7 +89,9 @@ func Run(ctx context.Context, env Env) Report {
 	r.Results = append(r.Results, checkHome(env.Root)...)
 	r.Results = append(r.Results, checkDisk(env.Root), checkCatalog(env.Root, now()))
 	r.Results = append(r.Results, checkWSL(env.WSLConf))
-	r.Results = append(r.Results, checkDocker(ctx, env)...)
+	if !env.NoDocker {
+		r.Results = append(r.Results, checkDocker(ctx, env)...)
+	}
 	return r
 }
 

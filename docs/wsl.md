@@ -65,6 +65,13 @@ by [`distro/wsl/build.sh`](../distro/wsl/build.sh):
 4. Blocks inbound connections to the WSL VM (see below). Without
    administrator rights it warns and says how to do it later.
 
+5. Puts `hobkeep-linux-<arch>` of the same release in the distro and runs
+   `hobkeep system install` there ([service-user.md](service-user.md)). The
+   binary's SHA-256 is compiled into hobkeep.exe and is checked again inside
+   the distro. A development build needs `--linux-binary FILE`.
+
+Running it again updates the service when hobkeep.exe is newer.
+
 Each step goes in the install manifest before it runs. `hobkeep
 uninstall` (on Windows) runs `wsl --unregister hobkeep`, which deletes the
 distro's disk, and puts the firewall back. It only ever unregisters the
@@ -78,8 +85,32 @@ signed hobkeep binary already pins the exact bytes.
 
 `wsl-e2e.yml` runs all of this on a real WSL2, on GitHub's Windows Server
 runner: it builds the image, installs it, checks the lockdown from inside
-(including trying to start a Windows program copied into the distro), and
-uninstalls. It does not cover desktop Windows 11 or a GPU.
+(including trying to start a Windows program copied into the distro), runs
+the stack and asks it something from Windows, and uninstalls. It does not cover desktop Windows 11 or a GPU.
+
+## Using the stack from Windows
+
+`hobkeep up`, `down`, `status`, `keys`, `models`, `egress watch` and
+`storage` run inside the distro: hobkeep.exe checks the flags, then starts
+`wsl.exe --exec /usr/local/lib/hobkeep/hobkeep` with the same arguments and
+no shell. They run as `hobkeep-cli`, an account with no password, shell or
+home that may only talk to the engine's socket.
+
+- The stack is on `http://chat.hobkeep.localhost:7000` in a Windows browser.
+  WSL passes the distro's loopback port to Windows' loopback; the inbound
+  block does not affect it, and nothing listens on the LAN.
+- WSL stops a distro soon after its last Windows-side process ends, even
+  with services running. `hobkeep up` therefore leaves one hidden
+  `wsl.exe` running (`sleep infinity` in the distro). Your `.wslconfig` is
+  not changed.
+- `hobkeep down` stops the stack and then the distro, which gives its
+  memory back to Windows.
+- The stack does not start with Windows; run `hobkeep up` after a restart.
+- `hobkeep doctor` checks the Windows side and then runs doctor inside the
+  distro.
+
+Not supported yet: an NVIDIA GPU in the distro (models run on the CPU), and
+keeping models on another drive.
 
 To take Debian security updates, bump the snapshot in
 `distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size

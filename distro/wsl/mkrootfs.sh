@@ -17,6 +17,7 @@ export SOURCE_DATE_EPOCH
 # in its repo, signed by the vendored key below.
 docker_version=5:29.9.3-1~debian.13~trixie
 containerd_version=2.4.2-4~debian.13~trixie
+compose_version=5.8.1-1~debian.13~trixie
 docker_fpr=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 
 deb=http://snapshot.debian.org/archive/debian/$snapshot
@@ -45,7 +46,8 @@ fi
 packages="systemd systemd-sysv dbus dbus-user-session libpam-systemd \
 ca-certificates iproute2 iptables uidmap slirp4netns \
 docker-ce=$docker_version docker-ce-cli=$docker_version \
-docker-ce-rootless-extras=$docker_version containerd.io=$containerd_version"
+docker-ce-rootless-extras=$docker_version containerd.io=$containerd_version \
+docker-compose-plugin=$compose_version"
 
 tar=$out/hobkeep-wsl-rootfs-$arch.tar
 # shellcheck disable=SC2086 # packages is a word list on purpose

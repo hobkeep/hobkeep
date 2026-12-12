@@ -2,10 +2,13 @@
 # check the lockdown from inside and outside the distro, then uninstall and
 # check nothing is left. For CI: needs administrator rights and a machine
 # with no hobkeep on it.
-# Usage: e2e.ps1 -Hobkeep hobkeep.exe -Image hobkeep-wsl-rootfs-amd64.tar.gz
+# Then the stack: hobkeep up from Windows, a real answer on Windows'
+# localhost, hobkeep down and up again.
+# Usage: e2e.ps1 -Hobkeep hobkeep.exe -Image hobkeep-wsl-rootfs-amd64.tar.gz -LinuxBinary hobkeep-linux-amd64
 param(
     [Parameter(Mandatory)][string]$Hobkeep,
-    [Parameter(Mandatory)][string]$Image
+    [Parameter(Mandatory)][string]$Image,
+    [Parameter(Mandatory)][string]$LinuxBinary
 )
 # Native commands write progress to stderr; exit codes decide.
 $ErrorActionPreference = 'Continue'
@@ -25,7 +28,8 @@ function Inside($cmd) { (wsl -d hobkeep -u root --exec /bin/sh -c $cmd) -join "`
 Assert ((Distros) -notcontains 'hobkeep') 'no hobkeep distro before the test'
 $before = Inbound
 
-& $Hobkeep wsl install --image $Image
+& $Hobkeep wsl install --image $Image --linux-binary $LinuxBinary
+if ($LASTEXITCODE) { Inside 'systemctl --failed --no-pager; journalctl -b --no-pager -n 80' }
 Assert ($LASTEXITCODE -eq 0) 'wsl install'
 Assert ((Distros) -contains 'hobkeep') 'the distro is registered'
 Assert ((Inbound) -eq 'Block') 'inbound to the WSL VM is blocked'
@@ -55,8 +59,62 @@ foreach ($id in 'wsl-distro', 'hyperv-firewall') {
     Assert ($r.status -eq 'pass') "doctor: $id ($($r.detail))"
 }
 
-& $Hobkeep wsl install --image $Image
-Assert ($LASTEXITCODE -eq 0) 'a second install is a no-op'
+$again = (& $Hobkeep wsl install --image $Image --linux-binary $LinuxBinary) -join "`n"
+Assert ($LASTEXITCODE -eq 0 -and $again -match 'up to date') 'a second install is a no-op'
+
+# The stack, driven from Windows.
+function Diagnose { Inside 'systemctl status hobkeep-engine --no-pager -n 40; journalctl -b --no-pager -n 120; free -m; df -h /' }
+$port = 7000
+$up = (& $Hobkeep up --port $port) -join "`n"
+if ($LASTEXITCODE) { Diagnose }
+Assert ($LASTEXITCODE -eq 0) 'hobkeep up'
+Assert ($up -match 'Password:') 'up printed the admin password once'
+& $Hobkeep models pull stories15m-q4_0
+Assert ($LASTEXITCODE -eq 0) 'models pull'
+& $Hobkeep up --port $port
+Assert ($LASTEXITCODE -eq 0) 'up again with a model'
+$key = @(& $Hobkeep keys create --label ci --models stories15M-q4_0)[0].Trim()
+Assert ($key -like 'hobkeep_*') 'keys create'
+Start-Sleep 2
+
+function Chat($key) {
+    $req = @{
+        Uri = "http://127.0.0.1:$port/v1/chat/completions"; Method = 'Post'; TimeoutSec = 300
+        Headers = @{ Host = "api.hobkeep.localhost:$port"; Authorization = "Bearer $key" }
+        ContentType = 'application/json'; SkipHttpErrorCheck = $true
+        Body = '{"model":"stories15M-q4_0","messages":[{"role":"user","content":"Once upon a time"}],"max_tokens":16}'
+    }
+    Invoke-WebRequest @req
+}
+$r = Chat $key
+Assert ($r.StatusCode -eq 200 -and $r.Content -match '"choices"') 'a chat completion from Windows on 127.0.0.1'
+Assert ((Chat 'hobkeep_000000000000_wrong').StatusCode -eq 401) 'a wrong key is refused'
+# Nothing listens beyond loopback on the Windows side.
+$listen = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | ForEach-Object LocalAddress | Sort-Object -Unique)
+Write-Host "Windows listens on port ${port}: $listen"
+Assert ($listen.Count -gt 0 -and -not ($listen | Where-Object { $_ -notin '127.0.0.1', '::1' })) 'the port is on loopback only'
+
+# WSL stops an idle distro after seconds; the stack has to outlive that.
+Start-Sleep 90
+Assert ((wsl --list --running --quiet) -contains 'hobkeep') 'the distro is still running after 90 idle seconds'
+Assert ((Chat $key).StatusCode -eq 200) 'the stack still answers'
+
+$doctor = (& $Hobkeep doctor --json) -join "`n" | ConvertFrom-Json
+foreach ($r in $doctor.results) { Write-Host "doctor $($r.id): $($r.status) $($r.detail)" }
+foreach ($id in 'containers', 'ports', 'telemetry', 'networks', 'egress') {
+    Assert (($doctor.results | Where-Object id -eq "distro-$id").status -eq 'pass') "doctor inside the distro: $id"
+}
+
+& $Hobkeep down
+Assert ($LASTEXITCODE -eq 0) 'hobkeep down'
+Start-Sleep 5
+Assert ((wsl --list --running --quiet) -notcontains 'hobkeep') 'down stops the distro'
+& $Hobkeep up --port $port
+if ($LASTEXITCODE) { Diagnose }
+Assert ($LASTEXITCODE -eq 0) 'up after a cold start'
+Assert ((Chat $key).StatusCode -eq 200) 'it answers after a cold start'
+& $Hobkeep nonsense 2>$null
+Assert ($LASTEXITCODE -ne 0) 'a bad command fails'
 
 & $Hobkeep uninstall --yes
 Assert ($LASTEXITCODE -eq 0) 'uninstall'

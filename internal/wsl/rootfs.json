@@ -10,7 +10,7 @@
     "arch": "arm64",
     "snapshot": "20261201T000000Z",
     "file": "hobkeep-wsl-rootfs-arm64.tar.gz",
-    "sha256": "9809164420233495bc8ffdd1b94da2787134a7005029ef7d495c3dee7f58d0e4",
-    "size": 131945361
+    "sha256": "7a45b9a59a6880c82562e88b8472d7d76aa10c37a09e526d02bd221e45b27b9a",
+    "size": 142356718
   }
 ]

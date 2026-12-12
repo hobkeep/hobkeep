@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -138,18 +140,21 @@ func newWSLCmd() *cobra.Command {
 	}
 	fw.AddCommand(block)
 
-	var image string
+	var image, linuxBin string
 	inst := &cobra.Command{
 		Use:   "install [--image FILE]",
 		Short: "Create the hobkeep WSL distro from the signed image (Windows)",
 		Long: "Checks the image against the hash compiled into this hobkeep, imports it\n" +
 			"as the WSL 2 distro \"hobkeep\" with its disk in the hobkeep folder, and\n" +
 			"blocks inbound connections to the WSL VM (needs administrator; skipped\n" +
-			"with a warning otherwise). Every step is recorded, so hobkeep uninstall\n" +
+			"with a warning otherwise). Then it puts the Linux hobkeep of the same\n" +
+			"release in the distro and installs the hobkeep service there, so hobkeep\n" +
+			"up and the other stack commands work from Windows. Running it again\n" +
+			"updates the service to this hobkeep's version. Every step is recorded, so hobkeep uninstall\n" +
 			"removes the distro and its disk and restores the firewall.\n\n" +
-			"Without --image it downloads hobkeep-wsl-rootfs-<arch>.tar.gz from this\n" +
-			"hobkeep's GitHub release (the download is logged like any other). The\n" +
-			"compiled-in hash is what authenticates it, wherever it came from.",
+			"Without --image and --linux-binary it downloads hobkeep-wsl-rootfs-<arch>.tar.gz from this\n" +
+			"and hobkeep-linux-<arch> from this hobkeep's GitHub release (the download is logged like any other). The\n" +
+			"compiled-in hashes are what authenticate them, wherever they came from.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if hostOS != "windows" {
@@ -159,10 +164,11 @@ func newWSLCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return installDistro(cmd, root, image)
+			return installDistro(cmd, root, image, linuxBin)
 		},
 	}
 	inst.Flags().StringVar(&image, "image", "", "use this image tarball instead of downloading it")
+	inst.Flags().StringVar(&linuxBin, "linux-binary", "", "use this Linux hobkeep binary instead of downloading it")
 	cmd.AddCommand(conf, check, fstab, fw, inst)
 	return cmd
 }
@@ -182,7 +188,7 @@ func privateDir(man *manifest.Manifest, dir string) error {
 // installDistro copies the image into the private hobkeep folder (so it
 // cannot be swapped between the check and the import), imports it, removes
 // the copy and blocks inbound connections to the WSL VM.
-func installDistro(cmd *cobra.Command, root, image string) error {
+func installDistro(cmd *cobra.Command, root, image, linuxBin string) error {
 	ctx, out := cmd.Context(), cmd.OutOrStdout()
 	pin, err := rootfsPin(runtime.GOARCH)
 	if err != nil {
@@ -198,7 +204,7 @@ func installDistro(cmd *cobra.Command, root, image string) error {
 	if man.Has(manifest.KindWSLDistro, wsl.DistroName) {
 		if ok, err := wsl.Installed(ctx, wslRunner); err == nil && ok {
 			fmt.Fprintln(out, "The hobkeep WSL distro is already installed.")
-			return nil
+			return installInDistro(cmd, l, man, linuxBin)
 		}
 	}
 	dir := filepath.Join(l.Root, "wsl")
@@ -238,7 +244,73 @@ func installDistro(cmd *cobra.Command, root, image string) error {
 	default:
 		fmt.Fprintln(out, "Inbound connections to the WSL VM are now blocked.")
 	}
+	return installInDistro(cmd, l, man, linuxBin)
+}
+
+// linuxBinaryPin is replaced in tests.
+var linuxBinaryPin = wsl.LinuxBinary
+
+// installInDistro puts the Linux hobkeep into the distro and installs the
+// service there, or updates it when the distro has another version.
+func installInDistro(cmd *cobra.Command, l home.Layout, man *manifest.Manifest, linuxBin string) error {
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	pin, pinned, err := linuxBinaryPin(runtime.GOARCH)
+	if err != nil {
+		return err
+	}
+	if !pinned {
+		if linuxBin == "" {
+			return errors.New("this hobkeep is not a release build, so it does not know its Linux binary; pass --linux-binary FILE")
+		}
+		// A development build trusts the file its user names.
+		sum, size, err := fileSHA256(linuxBin)
+		if err != nil {
+			return err
+		}
+		pin = wsl.BinaryPin{File: "hobkeep-linux-" + runtime.GOARCH, SHA256: sum, Size: size}
+	}
+	if wsl.ServiceBinary(ctx, wslRunner) == pin.SHA256 {
+		fmt.Fprintln(out, "The hobkeep service in the distro is up to date.")
+		return nil
+	}
+	dir := filepath.Join(l.Root, "wsl")
+	if err := privateDir(man, dir); err != nil {
+		return err
+	}
+	staged := filepath.Join(dir, pin.File)
+	err = man.Record(manifest.KindFile, staged, nil, func() error {
+		if linuxBin != "" {
+			return copyImage(linuxBin, staged, pin.Size)
+		}
+		return fetchAsset(ctx, out, l, dir, download.File{Name: pin.File, SHA256: pin.SHA256, Size: pin.Size}, "")
+	})
+	defer os.Remove(staged)
+	if err != nil {
+		return err
+	}
+	// The copy in the private folder is what is checked and used.
+	if sum, _, err := fileSHA256(staged); err != nil {
+		return err
+	} else if sum != pin.SHA256 {
+		return fmt.Errorf("%s: SHA-256 %s does not match the pin %s", linuxBin, sum, pin.SHA256)
+	}
+	fmt.Fprintln(out, "Installing the hobkeep service in the distro...")
+	if err := wsl.InstallService(ctx, wslRunner, wslSession, staged, pin.SHA256, cmd.ErrOrStderr()); err != nil {
+		return err
+	}
+	fmt.Fprintln(out, "The hobkeep service is installed. Start the stack with: hobkeep up")
 	return nil
+}
+
+func fileSHA256(path string) (string, int64, error) {
+	f, err := os.Open(path) // #nosec G304 -- a file the user named, or the copy in the private folder
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	return hex.EncodeToString(h.Sum(nil)), n, err
 }
 
 // releaseHosts are the hosts a GitHub release download touches: the
@@ -251,21 +323,25 @@ var releaseBase = "https://github.com/hobkeep/hobkeep/releases/download/"
 // fetchImage downloads this release's WSL image into dir (the private
 // hobkeep folder) and checks its size and hash against the pin.
 func fetchImage(ctx context.Context, out io.Writer, l home.Layout, dir string, pin wsl.RootfsPin) error {
+	return fetchAsset(ctx, out, l, dir, download.File{Name: pin.File, SHA256: pin.SHA256, Size: pin.Size}, ".tar.gz")
+}
+
+// fetchAsset downloads one file of this hobkeep's release.
+func fetchAsset(ctx context.Context, out io.Writer, l home.Layout, dir string, f download.File, ext string) error {
 	v := releaseVersion()
 	if !releaseTag.MatchString(v) {
-		return fmt.Errorf("this hobkeep (%s) is not a release build, so it has no release image to download; pass --image FILE", v)
+		return fmt.Errorf("this hobkeep (%s) is not a release build, so it has no release files to download; pass --image FILE and --linux-binary FILE", v)
 	}
 	log, err := egress.OpenLog(l.EgressLogs(), egress.SourceDownloader)
 	if err != nil {
 		return err
 	}
 	defer log.Close()
-	fmt.Fprintf(out, "Downloading %s from the %s release...\n", pin.File, v)
+	fmt.Fprintf(out, "Downloading %s from the %s release...\n", f.Name, v)
 	last := -1
-	_, err = download.Fetch(ctx, download.File{
-		Name: pin.File, URL: releaseBase + v + "/" + pin.File, SHA256: pin.SHA256, Size: pin.Size,
-	}, dir, download.Options{
-		Allow: releaseHosts, Log: log, Extensions: []string{".tar.gz"}, Client: releaseClient,
+	f.URL = releaseBase + v + "/" + f.Name
+	_, err = download.Fetch(ctx, f, dir, download.Options{
+		Allow: releaseHosts, Log: log, Extensions: []string{ext}, Client: releaseClient,
 		Progress: func(done, total int64) {
 			if pct := int(done * 100 / total); pct/10 != last/10 {
 				last = pct

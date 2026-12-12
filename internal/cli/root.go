@@ -82,6 +82,9 @@ func NewRootCmd(info buildinfo.Info) *cobra.Command {
 		"path to the engine socket (default: per-user runtime dir; env "+paths.EnvSocket+")")
 
 	root.AddCommand(newVersionCmd(o), newUpCmd(o), newDownCmd(o), newStatusCmd(o), newHardwareCmd(o), newKeysCmd(o), newEgressCmd(o), newUninstallCmd(), newEngineCmd(o), newEdgeCmd(), newDNSCmd(), newSystemCmd(), newModelsCmd(o), newStorageCmd(o), newUpdateCmd(o), newWSLCmd(), newDoctorCmd(o))
+	if hostOS == "windows" {
+		forwardToDistro(root)
+	}
 	return root
 }
 
@@ -92,6 +95,10 @@ func Execute() int {
 
 	cmd := NewRootCmd(buildinfo.Get())
 	if err := cmd.ExecuteContext(ctx); err != nil {
+		var code exitError
+		if errors.As(err, &code) {
+			return int(code)
+		}
 		if !errors.Is(err, context.Canceled) {
 			fmt.Fprintln(os.Stderr, "hobkeep:", err)
 		}

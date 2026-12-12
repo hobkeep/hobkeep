@@ -110,8 +110,8 @@ home that may only talk to the engine's socket.
 - `hobkeep down` stops the stack and then the distro, which gives its
   memory back to Windows.
 - The distro's disk is a file on your Windows drive that grows as needed, so
-  `storage` shows a virtual 1 TB. `hobkeep models pull` also checks the real
-  space on the Windows drive first.
+  `storage` shows a virtual 1 TB. `hobkeep models pull` and
+  `hobkeep models choose` go by the real space on the Windows drive.
 - The stack does not start with Windows; run `hobkeep up` after a restart.
 - `hobkeep doctor` checks the Windows side and then runs doctor inside the
   distro.

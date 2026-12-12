@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,6 +125,18 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 			return err
 		}
 	}
+	args = osArgs()
+	if name == "models choose" {
+		root, err := home.Default()
+		if err != nil {
+			return err
+		}
+		v, err := windowsVolume(root)
+		if err != nil {
+			return err
+		}
+		args = append(slices.Clone(args), hostDriveArg(v))
+	}
 	if name == "up" {
 		if err := wsl.KeepRunning(wslSession); err != nil {
 			return fmt.Errorf("keeping the hobkeep distro running: %w", err)
@@ -148,7 +161,7 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	if err != nil {
 		return err
 	}
-	err = wsl.Hobkeep(ctx, wslSession, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), osArgs()...)
+	err = wsl.Hobkeep(ctx, wslSession, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args...)
 	if code, ok := wsl.ExitCode(err); ok {
 		return exitError(code)
 	}

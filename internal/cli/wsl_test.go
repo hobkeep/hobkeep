@@ -385,8 +385,11 @@ func TestWindowsForwardsToTheDistro(t *testing.T) {
 	}
 	n := len(w.attached)
 	_, err = run("models", "pull", "stories15m-q4_0")
+	if out, err := run("models", "choose", "--custom"); err != nil || out != "inside: models choose --custom --host-drive=107374182400:1073741824\n" {
+		t.Errorf("choose: %q %v", out, err)
+	}
 	windowsVolume = oldVol
-	if err == nil || !strings.Contains(err.Error(), "Windows drive") || len(w.attached) != n {
+	if err == nil || !strings.Contains(err.Error(), "Windows drive") || len(w.attached) != n+1 {
 		t.Fatalf("pull on a full Windows drive: %v", err)
 	}
 	if _, err := run("down"); err != nil || !w.terminated {

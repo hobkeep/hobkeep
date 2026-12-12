@@ -1,0 +1,77 @@
+name: installers
+
+# Runs the install scripts on each OS against a local stand-in for a
+# release, built by the release build script.
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/install/**", "scripts/release/**", ".github/workflows/installers.yml"]
+  pull_request:
+    paths: ["scripts/install/**", "scripts/release/**", ".github/workflows/installers.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Harden runner
+        if: runner.os == 'Linux'
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build
+        shell: bash
+        run: scripts/release/build.sh v0.0.1 dist
+
+      - name: install.sh
+        if: runner.os != 'Windows'
+        run: scripts/install/test.sh dist
+
+      - name: install.ps1 (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/install/test.ps1 dist
+
+      - name: install.ps1 (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/install/test.ps1 dist
+
+      # Temporary probe: what WSL can this runner do?
+      - name: WSL probe
+        if: runner.os == 'Windows'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $env:WSL_UTF8 = '1'
+          wsl --version
+          wsl --status
+          wsl --list --verbose
+          (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
+          (Get-CimInstance Win32_Processor).VirtualizationFirmwareEnabled
+          Get-Command Get-NetFirewallHyperVVMSetting -ErrorAction SilentlyContinue
+          [Environment]::OSVersion.Version
+          exit 0

@@ -19,10 +19,13 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $repo = 'hobkeep/hobkeep'
-switch ($env:PROCESSOR_ARCHITECTURE) {
+# A 32-bit PowerShell on 64-bit Windows reports x86; the real one is in
+# PROCESSOR_ARCHITEW6432.
+$cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+switch ($cpu) {
     'AMD64' { $arch = 'amd64' }
     'ARM64' { $arch = 'arm64' }
-    default { throw "unsupported CPU: $($env:PROCESSOR_ARCHITECTURE)" }
+    default { throw "unsupported CPU: $cpu" }
 }
 
 if (-not $Version) {
@@ -45,10 +48,15 @@ try {
 
     if (Get-Command cosign -ErrorAction SilentlyContinue) {
         Get-Asset 'SHA256SUMS.sigstore.json'
+        # cosign reports success on stderr, which Windows PowerShell 5.1
+        # turns into a terminating error under 'Stop'. The exit code decides.
+        $ErrorActionPreference = 'Continue'
         & cosign verify-blob --bundle (Join-Path $tmp 'SHA256SUMS.sigstore.json') `
             --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$Version" `
             --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' $sums 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'SHA256SUMS signature does not verify; nothing installed' }
+        $verified = $LASTEXITCODE -eq 0
+        $ErrorActionPreference = 'Stop'
+        if (-not $verified) { throw 'SHA256SUMS signature does not verify; nothing installed' }
         Write-Host "Signature verified: built by $repo's release workflow for $Version"
     } elseif ($RequireSignature) {
         throw 'cosign is not installed and -RequireSignature was given; nothing installed'
@@ -71,10 +79,22 @@ try {
     Move-Item -Force (Join-Path $tmp $asset) (Join-Path $Dir 'hobkeep.exe')
     Write-Host "Installed $(Join-Path $Dir 'hobkeep.exe')"
 
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not (($userPath -split ';') -contains $Dir)) {
-        [Environment]::SetEnvironmentVariable('Path', ($userPath.TrimEnd(';') + ';' + $Dir).TrimStart(';'), 'User')
-        Write-Host "Added $Dir to your user PATH (open a new terminal)."
+    # Edit the raw registry value, so entries such as %USERPROFILE%\bin stay
+    # unexpanded.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    try {
+        $userPath = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if (($userPath -split ';') -notcontains $Dir) {
+            $newPath = (@($userPath.TrimEnd(';'), $Dir) | Where-Object { $_ }) -join ';'
+            $key.SetValue('Path', $newPath, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            # Setting any variable through .NET tells running programs that
+            # the environment changed; this one is removed again at once.
+            [Environment]::SetEnvironmentVariable('HOBKEEP_INSTALL_TMP', '1', 'User')
+            [Environment]::SetEnvironmentVariable('HOBKEEP_INSTALL_TMP', $null, 'User')
+            Write-Host "Added $Dir to your user PATH (open a new terminal)."
+        }
+    } finally {
+        $key.Close()
     }
     Write-Host 'Next: hobkeep hardware, then hobkeep wsl install'
 } finally {

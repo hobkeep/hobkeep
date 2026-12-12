@@ -48,7 +48,8 @@ try {
 
     # The documented one-liner: piped to iex, default folder.
     $env:LOCALAPPDATA = Join-Path $work 'local'
-    Get-Content -Raw $script | Invoke-Expression
+    # In its own scope, as iex writes the script's variables to the caller's.
+    & { Get-Content -Raw $script | Invoke-Expression }
     $dir = Join-Path $env:LOCALAPPDATA 'hobkeep\bin'
     Assert ((& (Join-Path $dir 'hobkeep.exe') version) -match 'v0\.0\.1') 'installed binary does not run'
     Assert ((& $raw) -eq "%USERPROFILE%\keep;$dir") "user PATH is $(& $raw)"

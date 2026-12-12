@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -33,6 +34,14 @@ const (
 	LabelClass   = "io.hobkeep.class"
 	LabelConfig  = "io.hobkeep.config-hash"
 
+	// imageRuntimeCUDA is the lock entry for the runtime's NVIDIA build,
+	// the same llama-swap and llama.cpp versions as the CPU one.
+	imageRuntimeCUDA = "llama-swap-cuda"
+	// NVIDIADevice is the CDI name for every NVIDIA GPU. CDI works with
+	// rootless Docker and gives the container only the GPU device nodes
+	// and driver libraries, with no extra capability.
+	NVIDIADevice = "nvidia.com/gpu=all"
+
 	runtimePort = 8080
 	webuiPort   = 8080
 )
@@ -43,9 +52,17 @@ type Model struct {
 	File    string // file name inside the models dir
 	Context int    // context length in tokens
 	Threads int    // CPU threads; 0 lets llama.cpp decide
+	// Flags are extra llama-server flags from the recommender: GPU layers
+	// and KV-cache types.
+	Flags []string
 }
 
 var modelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// modelFlags are the llama-server flags a model may carry, and what their
+// values may look like. Nothing else reaches the command line.
+var modelFlags = []string{"--n-gpu-layers", "--cpu-moe", "--flash-attn", "--cache-type-k", "--cache-type-v"}
+var modelFlagValueRE = regexp.MustCompile(`^[a-z0-9_]{1,20}$`)
 var modelFileRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.gguf$`)
 
 // Params is everything the generator needs. It is pure data, so the output
@@ -63,6 +80,8 @@ type Params struct {
 	Subnet netip.Prefix
 	Port   int
 	Models []Model
+	// NVIDIA runs the CUDA runtime image with the GPU attached.
+	NVIDIA bool
 	// Bootstrap is the first start of Open WebUI: its admin account is
 	// created from env, and the edge is left out so nothing can reach the
 	// sign-up page in that window.
@@ -99,6 +118,11 @@ func (p Params) validate() error {
 		}
 		if m.Context < 256 || m.Context > 1<<20 || m.Threads < 0 || m.Threads > 1024 {
 			return fmt.Errorf("model %s: bad context or threads", m.Name)
+		}
+		for _, f := range m.Flags {
+			if !slices.Contains(modelFlags, f) && !modelFlagValueRE.MatchString(f) {
+				return fmt.Errorf("model %s: bad flag %q", m.Name, f)
+			}
 		}
 		seen[m.Name] = true
 	}
@@ -152,6 +176,9 @@ func Generate(p Params) (*Files, error) {
 		cmd := fmt.Sprintf("/app/llama-server --host 127.0.0.1 --port ${PORT} --model /models/%s --ctx-size %d --no-webui", m.File, m.Context)
 		if m.Threads > 0 {
 			cmd += " --threads " + strconv.Itoa(m.Threads)
+		}
+		for _, f := range m.Flags {
+			cmd += " " + f
 		}
 		models[m.Name] = map[string]any{"cmd": cmd, "ttl": 900}
 	}
@@ -211,6 +238,13 @@ func Generate(p Params) (*Files, error) {
 	rt["volumes"] = []string{
 		filepath.Join(l.Config, "llama-swap.json") + ":/etc/hobkeep/llama-swap.json:ro",
 		l.Models + ":/models:ro",
+	}
+	if p.NVIDIA {
+		rt["image"] = p.Lock.Images[imageRuntimeCUDA].Ref
+		rt["devices"] = []string{NVIDIADevice}
+		// The image asks the legacy NVIDIA runtime hook for every GPU; CDI
+		// already attached them, so the hook must do nothing.
+		rt["environment"] = map[string]string{"HOME": "/tmp", "NVIDIA_VISIBLE_DEVICES": "void"}
 	}
 	rt["healthcheck"] = map[string]any{"disable": true}
 	rt["depends_on"] = []string{ServiceDNS}

@@ -66,6 +66,9 @@ type Options struct {
 	Accepted []string
 	// Custom allows dense GPU+RAM spills, which are slow.
 	Custom bool
+	// anyGPU accepts a GPU with no bandwidth figure. Its speed is then a
+	// guess, which is fine for running a model and not for picking one.
+	anyGPU bool
 }
 
 func (o Options) context(task string) int64 {

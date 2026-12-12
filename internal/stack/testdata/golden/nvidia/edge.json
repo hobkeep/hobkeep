@@ -1,0 +1,14 @@
+{
+  "listen": ":7000",
+  "domain": "hobkeep.localhost",
+  "public_ports": [
+    7000,
+    7000
+  ],
+  "chat_upstream": "http://open-webui:8080",
+  "api_upstream": "http://llama-swap:8080",
+  "admin_upstream": "http://llama-swap:8080",
+  "keys_file": "/var/lib/hobkeep/edge/keys.json",
+  "master_key_file": "/run/secrets/upstream-api-key",
+  "admin_token_file": "/run/secrets/edge-admin-token"
+}

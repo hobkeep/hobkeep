@@ -7,6 +7,12 @@
       "user": "10001:10001",
       "signature": "unsigned-upstream"
     },
+    "llama-swap-cuda": {
+      "ref": "ghcr.io/mostlygeek/llama-swap:v275-cuda-b12464-non-root@sha256:7309057c0f647d795dc6cd46f58a9609fd0c879e390348f5ef4cec07f16c036b",
+      "created": "2026-11-20",
+      "user": "10001:10001",
+      "signature": "unsigned-upstream"
+    },
     "open-webui": {
       "ref": "ghcr.io/open-webui/open-webui:v0.13.4@sha256:d5168bfbc28609eff5bea1b438dd864cf64d185cf6582c02244865e18385b901",
       "created": "2026-11-17",

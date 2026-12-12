@@ -162,8 +162,10 @@ flowchart TB
   come.
 - **macOS:** models run outside Docker so they can use the GPU. The installer
   handles the split.
-- **GPU in containers:** the stack currently runs llama-swap's CPU image. GPU
-  images are part of the remaining v0.1 work.
+- **GPU in containers:** on Linux with an NVIDIA GPU the stack runs
+  llama-swap's CUDA image with the GPU attached through CDI, to that
+  container only; see [gpu.md](gpu.md). Not yet run on a real card. AMD and
+  Intel GPUs still run models on the CPU.
 
 ## Planned components
 

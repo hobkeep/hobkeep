@@ -72,6 +72,11 @@ func newUpCmd(o *options) *cobra.Command {
 			}
 			w := cmd.OutOrStdout()
 			fmt.Fprintf(w, "\nhobkeep is up.\n  Chat: %s\n  API:  %s  (create a key: hobkeep keys create --label NAME)\n", res.ChatURL, res.APIURL)
+			if res.GPU != "" {
+				fmt.Fprintf(w, "  Runs on: %s\n", res.GPU)
+			} else {
+				fmt.Fprintln(w, "  Runs on: the CPU")
+			}
 			if len(res.Models) == 0 {
 				fmt.Fprintf(w, "  No models yet: put a .gguf file in %s and run hobkeep up again.\n", modelsDir)
 			} else {

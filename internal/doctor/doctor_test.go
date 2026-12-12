@@ -88,6 +88,17 @@ func TestCheckContainersGood(t *testing.T) {
 	}
 }
 
+func TestCheckContainersAllowsTheGPUOnTheRuntime(t *testing.T) {
+	cs := stackContainers(t, func(n string, m map[string]any) {
+		if n == stack.ServiceRuntime {
+			m["HostConfig"].(map[string]any)["DeviceRequests"] = []map[string]any{{"Driver": "cdi", "DeviceIDs": []string{stack.NVIDIADevice}}}
+		}
+	})
+	if r := byID(CheckContainers(cs, true))["containers"]; r.Status != Pass {
+		t.Fatalf("%+v", r)
+	}
+}
+
 func TestCheckContainersBad(t *testing.T) {
 	hc := func(n string, m map[string]any) map[string]any { return m["HostConfig"].(map[string]any) }
 	for _, tc := range []struct {
@@ -104,6 +115,19 @@ func TestCheckContainersBad(t *testing.T) {
 		{"nnp false", "containers", "no-new-privileges", true, func(n string, m map[string]any) { hc(n, m)["SecurityOpt"] = []string{"no-new-privileges:false"} }},
 		{"docker socket", "containers", "Docker socket", true, func(n string, m map[string]any) {
 			hc(n, m)["Binds"] = []string{"/var/run/docker.sock:/var/run/docker.sock"}
+		}},
+		{"host device", "containers", "host device /dev/kvm", true, func(n string, m map[string]any) {
+			hc(n, m)["Devices"] = []map[string]string{{"PathOnHost": "/dev/kvm"}}
+		}},
+		{"GPU on the web UI", "containers", "open-webui: has device cdi", true, func(n string, m map[string]any) {
+			if n == stack.ServiceWebUI {
+				hc(n, m)["DeviceRequests"] = []map[string]any{{"Driver": "cdi", "DeviceIDs": []string{stack.NVIDIADevice}}}
+			}
+		}},
+		{"other device on the runtime", "containers", "llama-swap: has device cdi", true, func(n string, m map[string]any) {
+			if n == stack.ServiceRuntime {
+				hc(n, m)["DeviceRequests"] = []map[string]any{{"Driver": "cdi", "DeviceIDs": []string{"vendor.com/net=all"}}}
+			}
 		}},
 		{"unpinned image", "containers", "not pinned", true, func(n string, m map[string]any) {
 			if n == stack.ServiceWebUI {

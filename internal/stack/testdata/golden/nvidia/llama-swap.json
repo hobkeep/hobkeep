@@ -1,0 +1,16 @@
+{
+  "apiKeys": [
+    "${env.HOBKEEP_UPSTREAM_KEY}"
+  ],
+  "healthCheckTimeout": 300,
+  "helpagent": {
+    "disable": true
+  },
+  "logLevel": "info",
+  "models": {
+    "smollm2-135m": {
+      "cmd": "/app/llama-server --host 127.0.0.1 --port ${PORT} --model /models/smollm2-135m.gguf --ctx-size 2048 --no-webui --n-gpu-layers 999 --flash-attn on --cache-type-k q8_0 --cache-type-v q8_0",
+      "ttl": 900
+    }
+  }
+}

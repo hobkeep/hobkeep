@@ -167,6 +167,37 @@ jobs:
           HOBKEEP_DOCKER_TESTS: "1"
         run: go test -count=1 -timeout 35m -run 'RealDocker' -v ./internal/stack
 
+  # Everything around an NVIDIA GPU, with a stand-in device: the CUDA image
+  # under the container baseline, and the GPU in the runtime only.
+  gpu:
+    name: GPU plumbing (stand-in device)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install the stand-in GPU
+        run: |
+          df -h / | tail -1
+          sudo sh internal/stack/testdata/fake-gpu.sh
+          sudo systemctl restart docker
+          docker version --format '{{.Server.Version}}'
+          docker info --format '{{json .DiscoveredDevices}}'
+      - name: Run the GPU plumbing test
+        env:
+          HOBKEEP_FAKE_GPU: "1"
+        run: go test -count=1 -timeout 40m -run 'RealDockerGPU' -v ./internal/stack
+
   service-user:
     name: service user test (real systemd)
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')

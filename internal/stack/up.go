@@ -318,6 +318,11 @@ func buildRuntimeImage(ctx context.Context, d Docker, m *manifest.Manifest, exe 
 	if err := os.WriteFile(filepath.Join(dir, "hobkeep"), b, 0o755); err != nil { // #nosec G306 G703 -- fixed name in a private temp dir
 		return "", err
 	}
+	// The service runs with umask 0077, which would leave the binary
+	// unreadable to the unprivileged user the image runs it as.
+	if err := os.Chmod(filepath.Join(dir, "hobkeep"), 0o755); err != nil { // #nosec G302 -- an executable in a private temp dir
+		return "", err
+	}
 	df := "FROM scratch\nCOPY hobkeep /hobkeep\nUSER 65532:65532\nENTRYPOINT [\"/hobkeep\"]\n"
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(df), 0o600); err != nil {
 		return "", err

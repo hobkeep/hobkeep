@@ -6,15 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/doctor"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/manifest"
+	"github.com/hobkeep/hobkeep/internal/storage"
 	"github.com/hobkeep/hobkeep/internal/wsl"
 )
 
@@ -48,8 +51,8 @@ func forwardToDistro(root *cobra.Command) {
 		if !inDistro[c.CommandPath()] || c.RunE == nil {
 			continue
 		}
-		c.RunE = func(cmd *cobra.Command, _ []string) error {
-			return runInDistro(cmd, strings.TrimPrefix(cmd.CommandPath(), "hobkeep "))
+		c.RunE = func(cmd *cobra.Command, args []string) error {
+			return runInDistro(cmd, args, strings.TrimPrefix(cmd.CommandPath(), "hobkeep "))
 		}
 	}
 }
@@ -72,7 +75,41 @@ func distroRecorded() (bool, error) {
 	return m.Has(manifest.KindWSLDistro, wsl.DistroName), nil
 }
 
-func runInDistro(cmd *cobra.Command, name string) error {
+// windowsVolume is replaced in tests.
+var windowsVolume = storage.VolumeOf
+
+// checkWindowsSpace checks a download against the Windows drive that holds
+// the distro. Inside, the distro sees a virtual disk of 1 TB whatever the
+// drive has left.
+func checkWindowsSpace(out io.Writer, ids []string) error {
+	root, err := home.Default()
+	if err != nil {
+		return err
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		return err
+	}
+	var need uint64
+	for _, id := range ids {
+		if m, ok := cat.Model(id); ok {
+			need += uint64(m.Size()) // #nosec G115 -- catalog sizes are validated positive
+		}
+	}
+	v, err := windowsVolume(root)
+	if err != nil {
+		return err
+	}
+	e := storage.EstimateFor(v, need)
+	if !e.Fits {
+		return fmt.Errorf("not enough space on the Windows drive holding the hobkeep distro: %s", e.Reason)
+	}
+	fmt.Fprintf(out, "Windows drive: %s free now, %s after the download. (The free space shown below is the distro's virtual disk.)\n",
+		storage.Bytes(v.Free), storage.Bytes(e.FreeAfter))
+	return nil
+}
+
+func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	ctx := cmd.Context()
 	ok, err := distroRecorded()
 	if err != nil {
@@ -80,6 +117,11 @@ func runInDistro(cmd *cobra.Command, name string) error {
 	}
 	if !ok {
 		return errors.New("on Windows the stack runs in hobkeep's own WSL distro; create it first with: hobkeep wsl install")
+	}
+	if name == "models pull" {
+		if err := checkWindowsSpace(cmd.ErrOrStderr(), args); err != nil {
+			return err
+		}
 	}
 	if name == "up" {
 		if err := wsl.KeepRunning(wslSession); err != nil {

@@ -37,7 +37,15 @@ $state = Inside 'timeout 90 systemctl is-system-running --wait'
 Assert ($state -match 'running|degraded') "systemd is up ($state)"
 Assert ((Inside 'ls -A /mnt/c 2>/dev/null | head -1') -eq '') 'no Windows drive inside the distro'
 Assert ((Inside 'grep -c drvfs /proc/mounts') -eq '0') 'no drvfs mount'
-Assert ((Inside 'ls /proc/sys/fs/binfmt_misc | grep -ci wslinterop') -eq '0') 'Windows programs cannot be started from the distro'
+if ($state -match 'degraded') { Inside 'systemctl --failed --no-legend --plain' }
+# Interop: try it for real. Put a Windows program inside the distro, as a
+# compromised process could, and start it every way there is.
+cmd /c "wsl -d hobkeep -u root --exec /bin/sh -c ""cat > /root/cmd.exe; chmod +x /root/cmd.exe"" < %SystemRoot%\System32\cmd.exe"
+Assert ((Inside 'head -c 2 /root/cmd.exe') -eq 'MZ') 'a Windows program was copied in'
+Write-Host (Inside 'ls -l /proc/sys/fs/binfmt_misc /run/WSL 2>&1; cat /proc/sys/fs/binfmt_misc/WSLInterop* 2>&1')
+$try = Inside 'cd /root; ./cmd.exe /c echo ESC""APED 2>&1; /init /root/cmd.exe /root/cmd.exe /c echo ESC""APED 2>&1; for s in /run/WSL/*; do WSL_INTEROP=$s ./cmd.exe /c echo ESC""APED 2>&1; done'
+Write-Host "interop attempts: $try"
+Assert ($try -notmatch 'ESCAPED') 'Windows programs cannot be started from the distro'
 Assert ((Inside 'echo $PATH') -notmatch '(?i)windows') 'no Windows PATH'
 Assert ((Inside 'systemctl is-enabled docker.service docker.socket containerd.service | sort -u') -eq 'masked') 'rootful Docker is masked'
 

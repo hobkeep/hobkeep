@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "published": "2026-12-07",
-  "note": "Starter catalog embedded in the binary. The full catalog, with hardware fit data, arrives in the signed data bundle.",
+  "published": "2026-12-12",
+  "note": "Sizes and memory needs are measured by scripts/catalog/measure.py. Quality scores are hobkeep's own estimates, not benchmark results.",
   "sources": [
     {
       "id": "huggingface",
@@ -15,7 +15,11 @@
       "name": "TinyStories 15M (Q4_0)",
       "description": "A 19 MB story model for smoke tests. Not useful for chat.",
       "tasks": ["test"],
-      "licence": {"id": "MIT", "url": "https://huggingface.co/ggml-org/models", "requires_acceptance": false},
+      "licence": {
+        "id": "MIT",
+        "url": "https://huggingface.co/ggml-org/models",
+        "requires_acceptance": false
+      },
       "files": [
         {
           "name": "stories15M-q4_0.gguf",
@@ -27,6 +31,308 @@
           "size": 19077344
         }
       ]
+    },
+    {
+      "id": "qwen3.5-4b-q4_k_m",
+      "name": "Qwen3.5 4B (Q4_K_M)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "Qwen3.5-4B-Q4_K_M.gguf",
+          "source": "huggingface",
+          "repo": "unsloth/Qwen3.5-4B-GGUF",
+          "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+          "path": "Qwen3.5-4B-Q4_K_M.gguf",
+          "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
+          "size": 2740937888,
+          "chat_templates": {
+            "tokenizer.chat_template": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67"
+          }
+        }
+      ],
+      "fit": {
+        "family": "qwen3.5-4b",
+        "quant": "Q4_K_M",
+        "quality": {
+          "chat": 0.55,
+          "coding": 0.48
+        },
+        "kv_bytes_per_token": {
+          "f16": 45632,
+          "q8_0": 30272
+        },
+        "max_context": 262144
+      }
+    },
+    {
+      "id": "qwen3.5-9b-q4_k_m",
+      "name": "Qwen3.5 9B (Q4_K_M)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "Qwen3.5-9B-Q4_K_M.gguf",
+          "source": "huggingface",
+          "repo": "unsloth/Qwen3.5-9B-GGUF",
+          "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+          "path": "Qwen3.5-9B-Q4_K_M.gguf",
+          "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+          "size": 5680522464,
+          "chat_templates": {
+            "tokenizer.chat_template": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67"
+          }
+        }
+      ],
+      "fit": {
+        "family": "qwen3.5-9b",
+        "quant": "Q4_K_M",
+        "quality": {
+          "chat": 0.64,
+          "coding": 0.58
+        },
+        "kv_bytes_per_token": {
+          "f16": 45632,
+          "q8_0": 30272
+        },
+        "max_context": 262144
+      }
+    },
+    {
+      "id": "qwen3.5-9b-q8_0",
+      "name": "Qwen3.5 9B (Q8_0)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "Qwen3.5-9B-Q8_0.gguf",
+          "source": "huggingface",
+          "repo": "unsloth/Qwen3.5-9B-GGUF",
+          "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+          "path": "Qwen3.5-9B-Q8_0.gguf",
+          "sha256": "809626574d0cb43d4becfa56169980da2bb448f2299270f7be443cb89d0a6ae4",
+          "size": 9527502048,
+          "chat_templates": {
+            "tokenizer.chat_template": "7f0e529032c25183bcd66c7f238da2d377f43be754a94e2725a58c4e16d2ed67"
+          }
+        }
+      ],
+      "fit": {
+        "family": "qwen3.5-9b",
+        "quant": "Q8_0",
+        "quality": {
+          "chat": 0.64,
+          "coding": 0.58
+        },
+        "kv_bytes_per_token": {
+          "f16": 45632,
+          "q8_0": 30272
+        },
+        "max_context": 262144
+      }
+    },
+    {
+      "id": "gemma-4-12b-q4_k_m",
+      "name": "Gemma 4 12B (Q4_K_M)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "gemma-4-12b-it-Q4_K_M.gguf",
+          "source": "huggingface",
+          "repo": "unsloth/gemma-4-12b-it-GGUF",
+          "revision": "fc034cfff751157913579611efad8462ac1be606",
+          "path": "gemma-4-12b-it-Q4_K_M.gguf",
+          "sha256": "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42",
+          "size": 7121861440,
+          "chat_templates": {
+            "tokenizer.chat_template": "845f1ee48e39fc942fe190da9df6a1c5db229e17a96ea08966ad1c9274e73d1b"
+          }
+        }
+      ],
+      "fit": {
+        "family": "gemma-4-12b",
+        "quant": "Q4_K_M",
+        "quality": {
+          "chat": 0.66,
+          "coding": 0.55
+        },
+        "kv_bytes_per_token": {
+          "f16": 108544,
+          "q8_0": 57664
+        },
+        "max_context": 262144
+      }
+    },
+    {
+      "id": "gpt-oss-20b-mxfp4",
+      "name": "gpt-oss 20B (MXFP4)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "gpt-oss-20b-MXFP4.gguf",
+          "source": "huggingface",
+          "repo": "ggml-org/gpt-oss-20b-GGUF",
+          "revision": "41e8a94d15d62070b36cf4553a0250717ecf46b8",
+          "path": "gpt-oss-20b-MXFP4.gguf",
+          "sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901",
+          "size": 12109566624,
+          "chat_templates": {
+            "tokenizer.chat_template": "a4c9919cbbd4acdd51ccffe22da049264b1b73e59055fa58811a99efbd7c8146"
+          }
+        }
+      ],
+      "fit": {
+        "family": "gpt-oss-20b",
+        "quant": "MXFP4",
+        "quality": {
+          "chat": 0.7,
+          "coding": 0.62
+        },
+        "kv_bytes_per_token": {
+          "f16": 26112,
+          "q8_0": 13872
+        },
+        "max_context": 131072,
+        "moe": true,
+        "active_bytes": 3190031616,
+        "shared_bytes": 1917670656
+      }
+    },
+    {
+      "id": "qwen3.6-35b-a3b-q4_k_m",
+      "name": "Qwen3.6 35B A3B (Q4_K_M)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+          "source": "huggingface",
+          "repo": "unsloth/Qwen3.6-35B-A3B-GGUF",
+          "revision": "a483e9e6cbd595906af30beda3187c2663a1118c",
+          "path": "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf",
+          "sha256": "ac0e2c1189e055faa36eff361580e79c5bd6f8e76bffb4ce547f167d53e31a61",
+          "size": 22134528992,
+          "chat_templates": {
+            "tokenizer.chat_template": "55d4931433fe502b794226ee7f4d206a6bdd436ac9f80eb7d8ebb4c639f9ea0c"
+          }
+        }
+      ],
+      "fit": {
+        "family": "qwen3.6-35b-a3b",
+        "quant": "Q4_K_M",
+        "quality": {
+          "chat": 0.78,
+          "coding": 0.74
+        },
+        "kv_bytes_per_token": {
+          "f16": 36560,
+          "q8_0": 26960
+        },
+        "max_context": 262144,
+        "moe": true,
+        "active_bytes": 3166530048,
+        "shared_bytes": 2555013632
+      }
+    },
+    {
+      "id": "qwen3.8-27b-iq3_xxs",
+      "name": "Qwen3.8 27B (IQ3_XXS)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
+          "source": "huggingface",
+          "repo": "unsloth/Qwen3.8-27B-GGUF",
+          "revision": "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
+          "path": "Qwen3.8-27B-UD-IQ3_XXS.gguf",
+          "sha256": "c0b7c3038681ed2e3040456c1dd45f9858b6c2290bed172c70388a94874f3eee",
+          "size": 10934860704,
+          "chat_templates": {
+            "tokenizer.chat_template": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+          }
+        }
+      ],
+      "fit": {
+        "family": "qwen3.8-27b",
+        "quant": "IQ3_XXS",
+        "quality": {
+          "chat": 0.8,
+          "coding": 0.82
+        },
+        "kv_bytes_per_token": {
+          "f16": 103840,
+          "q8_0": 73120
+        },
+        "max_context": 262144
+      }
+    },
+    {
+      "id": "qwen3.8-27b-q4_k_m",
+      "name": "Qwen3.8 27B (Q4_K_M)",
+      "tasks": ["chat", "coding"],
+      "licence": {
+        "id": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "requires_acceptance": false
+      },
+      "files": [
+        {
+          "name": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+          "source": "huggingface",
+          "repo": "unsloth/Qwen3.8-27B-GGUF",
+          "revision": "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
+          "path": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+          "sha256": "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529",
+          "size": 16564259744,
+          "chat_templates": {
+            "tokenizer.chat_template": "12827f24b742ea4e80cdc12dbcf9622227056b9f797252a3149263d4f9aaadce"
+          }
+        }
+      ],
+      "fit": {
+        "family": "qwen3.8-27b",
+        "quant": "Q4_K_M",
+        "quality": {
+          "chat": 0.8,
+          "coding": 0.82
+        },
+        "kv_bytes_per_token": {
+          "f16": 103840,
+          "q8_0": 73120
+        },
+        "max_context": 262144
+      }
     }
   ]
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hobkeep/hobkeep/internal/catalog"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 func TestNeedForSkipsInstalledAndShared(t *testing.T) {
@@ -40,5 +41,21 @@ func TestChooseNeedsATerminal(t *testing.T) {
 	_, _, err := runCLI(t, "models", "choose")
 	if err == nil || !strings.Contains(err.Error(), "needs a terminal") {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestOnHostDrive(t *testing.T) {
+	virtual := storage.Volume{Path: "/models", Total: 1000, Free: 900}
+	got, err := onHostDrive(virtual, "500:100")
+	if err != nil || got.Path != "the Windows drive" || got.Total != 500 || got.Free != 100 {
+		t.Errorf("smaller Windows drive: %+v %v", got, err)
+	}
+	if got, err := onHostDrive(virtual, "5000:4000"); err != nil || got != virtual {
+		t.Errorf("larger Windows drive: %+v %v", got, err)
+	}
+	for _, bad := range []string{"500", "a:b", "-1:5", "5:"} {
+		if _, err := onHostDrive(virtual, bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
 	}
 }

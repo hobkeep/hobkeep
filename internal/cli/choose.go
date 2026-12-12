@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -19,6 +21,7 @@ func newModelsChooseCmd(o *options) *cobra.Command {
 	var (
 		reserve float64
 		custom  bool
+		host    string
 	)
 	cmd := &cobra.Command{
 		Use:   "choose",
@@ -52,6 +55,11 @@ func newModelsChooseCmd(o *options) *cobra.Command {
 			p := recommend.Recommend(r, cat, recommend.Options{ReserveVRAM: uint64(reserve * recommend.GiB), Custom: custom})
 			vol := st.Volume
 			vol.Path = st.ModelsDir
+			if host != "" {
+				if vol, err = onHostDrive(vol, host); err != nil {
+					return err
+				}
+			}
 			ids, ok, err := tui.RunPicker(cmd.Context(), tui.NewPicker(tui.Rows(p), vol, needFor(cat, installed)))
 			if err != nil || !ok || len(ids) == 0 {
 				if err == nil {
@@ -64,7 +72,33 @@ func newModelsChooseCmd(o *options) *cobra.Command {
 	}
 	cmd.Flags().Float64Var(&reserve, "reserve-vram", 0, "GiB of VRAM to keep free for games and the desktop")
 	cmd.Flags().BoolVar(&custom, "custom", false, "allow dense models to spill to system RAM (slow)")
+	cmd.Flags().StringVar(&host, hostDriveFlag, "", "size and free space, in bytes, of the Windows drive holding the distro")
+	_ = cmd.Flags().MarkHidden(hostDriveFlag)
 	return cmd
+}
+
+// hostDriveFlag is how hobkeep.exe tells models choose, running in the
+// distro, what the Windows drive has left: the distro only sees its own
+// virtual disk.
+const hostDriveFlag = "host-drive"
+
+func hostDriveArg(v storage.Volume) string {
+	return fmt.Sprintf("--%s=%d:%d", hostDriveFlag, v.Total, v.Free)
+}
+
+// onHostDrive returns the drive with less free space: vol, or the Windows
+// drive described by host ("total:free").
+func onHostDrive(vol storage.Volume, host string) (storage.Volume, error) {
+	t, f, _ := strings.Cut(host, ":")
+	total, err1 := strconv.ParseUint(t, 10, 64)
+	free, err2 := strconv.ParseUint(f, 10, 64)
+	if err := errors.Join(err1, err2); err != nil {
+		return vol, fmt.Errorf("--%s: %w", hostDriveFlag, err)
+	}
+	if free < vol.Free {
+		vol.Path, vol.Total, vol.Free = "the Windows drive", total, free
+	}
+	return vol, nil
 }
 
 // needFor returns the bytes still to download for a set of models: files

@@ -190,6 +190,8 @@ jobs:
         run: |
           df -h / | tail -1
           sudo sh internal/stack/testdata/fake-gpu.sh
+          # The runner's own setup may have used up systemd's start limit.
+          sudo systemctl reset-failed docker.service docker.socket || true
           sudo systemctl restart docker
           docker version --format '{{.Server.Version}}'
           docker info --format '{{json .DiscoveredDevices}}'

@@ -17,12 +17,21 @@ pkg=github.com/hobkeep/hobkeep/internal/buildinfo
 ldflags="-s -w -buildid= -X $pkg.version=$tag -X $pkg.commit=$commit -X $pkg.date=$date"
 mkdir -p "$out"
 export CGO_ENABLED=0
+# Linux comes first: each hobkeep.exe carries the hash of the Linux binary
+# it puts in the WSL distro.
 for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
 	os=${target%/*}
 	arch=${target#*/}
 	ext=
-	[ "$os" = windows ] && ext=.exe
-	GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "$ldflags" \
+	flags=$ldflags
+	if [ "$os" = windows ]; then
+		ext=.exe
+		linux=$out/hobkeep-linux-$arch
+		sum=$( (sha256sum "$linux" 2>/dev/null || shasum -a 256 "$linux") | cut -d' ' -f1)
+		size=$(wc -c <"$linux" | tr -d ' ')
+		flags="$ldflags -X github.com/hobkeep/hobkeep/internal/wsl.linuxPin=$sum:$size"
+	fi
+	GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "$flags" \
 		-o "$out/hobkeep-$os-$arch$ext" ./cmd/hobkeep
 done
 # The maintainers' catalog signer, for the offline Linux boot.

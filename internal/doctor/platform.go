@@ -64,7 +64,7 @@ func CheckWindows(ctx context.Context, w wsl.WSL, ps wsl.PowerShell) []Result {
 	case err != nil:
 		out = append(out, result("wsl-distro", "WSL distro", Warn, err.Error(), "check that WSL 2 is installed: wsl --status"))
 	case !ok:
-		out = append(out, result("wsl-distro", "WSL distro", Warn, "the hobkeep distro is not installed", "hobkeep wsl install --image FILE"))
+		out = append(out, result("wsl-distro", "WSL distro", Warn, "the hobkeep distro is not installed", "hobkeep wsl install"))
 	default:
 		out = append(out, result("wsl-distro", "WSL distro", Pass, "hobkeep is registered", ""))
 	}

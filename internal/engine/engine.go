@@ -18,7 +18,7 @@ import (
 
 const (
 	maxHeaderBytes  = 16 << 10
-	hardwareTimeout = 25 * time.Second
+	hardwareTimeout = 28 * time.Second
 )
 
 // Server serves the local engine API.

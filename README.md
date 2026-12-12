@@ -12,7 +12,8 @@ running, and gets out of the way when you start a game.
 > The design aims for the properties below, and CI tests several of them on
 > every change (no container egress, loopback-only ports, the container
 > baseline, verified downloads). But there has been no independent review, no
-> release, and Windows and macOS are not yet supported end to end. Do not rely
+> release, Windows is experimental (the stack does not run there yet), and
+> macOS is not yet supported end to end. Do not rely
 > on Hobkeep to protect sensitive data yet. Found a hole? See
 > [SECURITY.md](SECURITY.md).
 
@@ -80,7 +81,11 @@ egress point, the Windows (WSL2) and macOS splits, and what is still planned.
 
 ## Platforms
 
-Linux (first-class), Windows 11 with WSL2, and macOS on Apple Silicon.
+| Platform | State |
+|---|---|
+| Linux | First-class |
+| Windows 11 with WSL2 | **Experimental.** The CLI, the installer and the locked-down WSL distro work and are tested in CI; the stack does not run in the distro yet |
+| macOS on Apple Silicon | Planned for v0.2; the CLI works |
 
 ## Security
 

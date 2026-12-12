@@ -19,7 +19,10 @@ type SystemWSL struct{}
 func (SystemWSL) Run(ctx context.Context, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	return exec.CommandContext(ctx, wslExe(), args...).CombinedOutput() // #nosec G204 -- fixed executable; arguments are constants or validated paths
+	cmd := exec.CommandContext(ctx, wslExe(), args...) // #nosec G204 -- fixed executable; arguments are constants or validated paths
+	// Once the time is up, do not wait for a child that still holds the pipe.
+	cmd.WaitDelay = 5 * time.Second
+	return cmd.CombinedOutput()
 }
 
 func wslExe() string {

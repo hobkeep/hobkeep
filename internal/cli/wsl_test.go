@@ -85,6 +85,7 @@ type cliWSL struct {
 	background      [][]string
 	terminated      bool
 	corrupt         bool // the copy into the distro goes wrong
+	wedged          bool // a restart does not help either
 	engineDown      bool // the service was installed but its engine is not running
 	hobkeep         func(args []string, out io.Writer) error
 }
@@ -149,6 +150,7 @@ func (w *cliWSL) Run(_ context.Context, args ...string) ([]byte, error) {
 		return w.inside(args[7:])
 	case "--terminate":
 		w.terminated = true
+		w.engineDown = w.wedged
 	}
 	return nil, nil
 }
@@ -390,6 +392,25 @@ func TestWindowsForwardsToTheDistro(t *testing.T) {
 	if _, err := run("down"); err != nil || !w.terminated {
 		t.Fatalf("down: %v, terminated %v", err, w.terminated)
 	}
+
+	// A distro that boots wedged is restarted, once.
+	oldWait := readyWait
+	readyWait = time.Millisecond
+	t.Cleanup(func() { readyWait = oldWait })
+	w.engineDown, w.terminated, w.background = true, false, nil
+	if out, err := run("up"); err != nil || out != "inside: up\n" || !w.terminated || len(w.background) != 2 {
+		t.Fatalf("wedged boot: %q %v, terminated %v, %d keepalives", out, err, w.terminated, len(w.background))
+	}
+	w.engineDown, w.wedged, w.background = true, true, nil
+	if _, err := run("up"); err == nil || len(w.background) != 2 {
+		t.Fatalf("still wedged: %v, %d keepalives", err, len(w.background))
+	}
+	// Other commands never restart it.
+	w.terminated = false
+	if _, err := run("status"); err == nil || w.terminated {
+		t.Fatalf("status on a wedged distro: %v, terminated %v", err, w.terminated)
+	}
+	w.engineDown, w.wedged = false, false
 
 	w.hobkeep = func(_ []string, out io.Writer) error {
 		fmt.Fprint(out, `{"results":[{"id":"ports","title":"Ports","status":"fail","detail":"0.0.0.0"}]}`)

@@ -25,6 +25,7 @@ import (
 var (
 	wslSession wsl.Session = wsl.SystemWSL{}
 	osArgs                 = func() []string { return os.Args[1:] }
+	readyWait              = 90 * time.Second
 )
 
 // inDistro are the commands that, on Windows, run inside the hobkeep WSL
@@ -128,7 +129,23 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 			return fmt.Errorf("keeping the hobkeep distro running: %w", err)
 		}
 	}
-	if err := wsl.Ready(ctx, wslRunner, 2*time.Minute); err != nil {
+	err = wsl.Ready(ctx, wslRunner, readyWait)
+	if err != nil && name == "up" && ctx.Err() == nil {
+		// Once in a while WSL brings a distro up with systemd stuck, and
+		// only a restart helps. Nothing is lost: the engine is not running.
+		fmt.Fprintln(cmd.ErrOrStderr(), "The hobkeep distro did not start properly; restarting it once...")
+		if os.Getenv("HOBKEEP_DEBUG") != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), wsl.BootState(ctx, wslRunner))
+		}
+		if err := wsl.Stop(ctx, wslRunner); err != nil {
+			return err
+		}
+		if err := wsl.KeepRunning(wslSession); err != nil {
+			return fmt.Errorf("keeping the hobkeep distro running: %w", err)
+		}
+		err = wsl.Ready(ctx, wslRunner, readyWait)
+	}
+	if err != nil {
 		return err
 	}
 	err = wsl.Hobkeep(ctx, wslSession, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), osArgs()...)

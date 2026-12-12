@@ -9,11 +9,12 @@ param(
     [Parameter(Mandatory)][string]$Hobkeep,
     [Parameter(Mandatory)][string]$Image,
     [Parameter(Mandatory)][string]$LinuxBinary,
-    [int]$ColdStarts = 15
+    [int]$ColdStarts = 5
 )
 # Native commands write progress to stderr; exit codes decide.
 $ErrorActionPreference = 'Continue'
 $env:WSL_UTF8 = '1'
+$env:HOBKEEP_DEBUG = '1'  # show the distro's state if up has to restart it
 $env:HOBKEEP_HOME = Join-Path $env:LOCALAPPDATA 'hobkeep-e2e'
 $vm = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
 

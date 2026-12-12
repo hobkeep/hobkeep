@@ -104,6 +104,9 @@ home that may only talk to the engine's socket.
   with services running. `hobkeep up` therefore leaves one hidden
   `wsl.exe` running (`sleep infinity` in the distro). Your `.wslconfig` is
   not changed.
+- Now and then WSL brings a distro up with systemd stuck (seen once in
+  CI). If the engine is not there after 90 seconds, `hobkeep up` restarts
+  the distro once and says so.
 - `hobkeep down` stops the stack and then the distro, which gives its
   memory back to Windows.
 - The distro's disk is a file on your Windows drive that grows as needed, so

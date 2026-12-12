@@ -24,6 +24,10 @@ on:
   schedule:
     - cron: "41 4 * * 1"
   workflow_dispatch:
+    inputs:
+      cold_starts:
+        description: How many times to stop and start the stack
+        default: "5"
 
 permissions: {}
 
@@ -40,6 +44,7 @@ jobs:
     timeout-minutes: 70
     env:
       WSL_UTF8: "1"
+      COLD_STARTS: ${{ inputs.cold_starts || '5' }}
     steps:
       - name: Keep LF line endings
         run: git config --global core.autocrlf false
@@ -86,4 +91,4 @@ jobs:
 
       - name: Install, check, run the stack, uninstall
         shell: pwsh
-        run: scripts/wsl/e2e.ps1 -Hobkeep .\hobkeep.exe -Image (Get-Item hobkeep-wsl-rootfs-amd64.tar.gz).FullName -LinuxBinary (Get-Item hobkeep-linux-amd64).FullName
+        run: scripts/wsl/e2e.ps1 -Hobkeep .\hobkeep.exe -Image (Get-Item hobkeep-wsl-rootfs-amd64.tar.gz).FullName -LinuxBinary (Get-Item hobkeep-linux-amd64).FullName -ColdStarts ([int]($env:COLD_STARTS))

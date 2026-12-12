@@ -160,6 +160,23 @@ func Ready(ctx context.Context, w WSL, limit time.Duration) error {
 	return waitInside(ctx, w, limit, "the hobkeep engine", "/usr/bin/test", "-S", engineSocket)
 }
 
+// BootState describes a distro that did not come up, for a bug report. A
+// wedged distro hangs some commands, so each has a limit.
+func BootState(ctx context.Context, w WSL) string {
+	var b strings.Builder
+	for _, c := range [][]string{
+		{"/usr/bin/systemctl", "is-system-running"},
+		{"/usr/bin/systemctl", "list-jobs", "--no-pager"},
+		{"/usr/bin/ps", "-eo", "pid,user,stat,wchan:20,etime,args"},
+		{"/usr/bin/journalctl", "-b", "--no-pager", "-n", "120"},
+		{"/usr/bin/dmesg"},
+	} {
+		out, err := runInside(ctx, w, append([]string{"/usr/bin/timeout", "-k", "2", "15"}, c...)...)
+		fmt.Fprintf(&b, "--- %s (%v)\n%s\n", strings.Join(c, " "), err, out)
+	}
+	return b.String()
+}
+
 // Hobkeep runs a hobkeep command inside the distro. An exit code other
 // than zero comes back as *exec.ExitError.
 func Hobkeep(ctx context.Context, s Session, in io.Reader, out, errOut io.Writer, args ...string) error {

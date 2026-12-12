@@ -7,7 +7,8 @@ failures. Any FAIL makes the command exit non-zero. `--json` prints the
 report as JSON.
 
 Under the service user the engine runs the checks (it owns the hobkeep
-directory and Docker), and the CLI adds the socket check from your side.
+directory and Docker), and the CLI adds the socket, GPU and (on Windows) WSL checks from your
+side.
 
 | Check | Fails when |
 |---|---|
@@ -23,6 +24,9 @@ directory and Docker), and the CLI adds the socket check from your side.
 | telemetry | Open WebUI's analytics, update checks, offline mode or model auto-downloads are not set as hobkeep sets them |
 | networks | `hobkeep_core` is not internal, or `hobkeep_ingress` masquerades or binds beyond loopback |
 | egress | the live probe reached anything |
+| gpu | warns when a GPU was found that hobkeep cannot use (for example no NVIDIA driver), so models would run on the CPU; under WSL the driver belongs on Windows only |
+| wsl-distro | (Windows) warns when the hobkeep WSL distro is not installed |
+| hyperv-firewall | (Windows) warns when inbound connections to the WSL VM are not blocked; skipped before Windows 11 22H2 |
 
 ## The egress probe
 

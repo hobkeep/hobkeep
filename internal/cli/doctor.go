@@ -58,6 +58,14 @@ func newDoctorCmd(o *options) *cobra.Command {
 			if p, err := o.socketPath(); err == nil {
 				rep.Results = append([]doctor.Result{doctor.CheckSocket(p)}, rep.Results...)
 			}
+			hctx, hcancel := context.WithTimeout(ctx, hardwareTimeout)
+			if hw, err := o.hardwareReport(hctx, false); err == nil {
+				rep.Results = append(rep.Results, doctor.CheckGPU(hw.GPUs))
+			}
+			hcancel()
+			if hostOS == "windows" {
+				rep.Results = append(rep.Results, doctor.CheckWindows(ctx, wslRunner, psRunner)...)
+			}
 			if asJSON {
 				if err := writeJSON(cmd.OutOrStdout(), rep); err != nil {
 					return err

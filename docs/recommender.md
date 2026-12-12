@@ -70,3 +70,24 @@ The fit data (`fit` on each catalog model) is measured, not guessed: file
 sizes from the GGUF, KV cost per token from the model's attention layout,
 MoE shared and active bytes from its tensors. The built-in catalog has no
 fit data yet; a catalog build tool that measures it is a follow-up.
+
+## Choosing models (custom mode)
+
+`hobkeep models choose` opens a picker in the terminal:
+
+- Each row is a catalog model that can run on this machine, sized as its
+  best candidate: task, where it runs, estimated speed and download size.
+  Models that cannot run are left out (`hobkeep models recommend --all`
+  says why).
+- The recommended picks start out ticked. Space ticks and unticks; the
+  footer shows the download size (files already in the models folder are
+  free) and what it leaves on the models drive, with a warning above 80%
+  full.
+- A set that would leave less than the required free space cannot be
+  confirmed.
+- After you confirm, it asks once more before downloading, then runs
+  `hobkeep models pull` for each model, which asks about any licence that
+  needs accepting.
+
+`--reserve-vram` and `--custom` work as they do for `recommend`. Without a
+terminal, use `hobkeep models recommend` and `hobkeep models pull ID`.

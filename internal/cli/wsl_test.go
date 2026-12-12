@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
@@ -83,6 +84,7 @@ type cliWSL struct {
 	background      [][]string
 	terminated      bool
 	corrupt         bool // the copy into the distro goes wrong
+	engineDown      bool // the service was installed but its engine is not running
 	hobkeep         func(args []string, out io.Writer) error
 }
 
@@ -100,6 +102,7 @@ func (w *cliWSL) Attach(_ context.Context, in io.Reader, out, _ io.Writer, args 
 		return err
 	case "/root/hobkeep":
 		w.service = w.staged
+		w.engineDown = false
 	case "/usr/local/lib/hobkeep/hobkeep":
 		if w.hobkeep != nil {
 			return w.hobkeep(prog[1:], out)
@@ -114,6 +117,9 @@ func (w *cliWSL) Background(args ...string) error {
 }
 
 func (w *cliWSL) inside(prog []string) ([]byte, error) {
+	if prog[0] == "/usr/bin/test" && prog[1] == "-S" && w.engineDown {
+		return nil, errors.New("exit status 1")
+	}
 	if prog[0] == "/usr/bin/sha256sum" {
 		b := w.service
 		if prog[1] == "/root/hobkeep" {
@@ -218,6 +224,15 @@ func TestWSLInstall(t *testing.T) {
 	w.corrupt = false
 	if out, _, err := runCLI(t, "wsl", "install", "--linux-binary", bin); err != nil || string(w.service) != "a newer hobkeep" {
 		t.Fatalf("update: %s %v", out, err)
+	}
+	// The binary is there but the engine is not: install finishes the job.
+	w.engineDown = true
+	oldWait := serviceWait
+	serviceWait = time.Millisecond
+	out, _, err = runCLI(t, "wsl", "install", "--linux-binary", bin)
+	serviceWait = oldWait
+	if err != nil || w.engineDown || strings.Contains(out, "up to date") {
+		t.Fatalf("repair: %s %v", out, err)
 	}
 	// A release build refuses any other file.
 	oldLinux := linuxBinaryPin

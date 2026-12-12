@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"strconv"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -247,8 +248,11 @@ func installDistro(cmd *cobra.Command, root, image, linuxBin string) error {
 	return installInDistro(cmd, l, man, linuxBin)
 }
 
-// linuxBinaryPin is replaced in tests.
-var linuxBinaryPin = wsl.LinuxBinary
+// Replaced in tests.
+var (
+	linuxBinaryPin = wsl.LinuxBinary
+	serviceWait    = 45 * time.Second
+)
 
 // installInDistro puts the Linux hobkeep into the distro and installs the
 // service there, or updates it when the distro has another version.
@@ -269,7 +273,9 @@ func installInDistro(cmd *cobra.Command, l home.Layout, man *manifest.Manifest, 
 		}
 		pin = wsl.BinaryPin{File: "hobkeep-linux-" + runtime.GOARCH, SHA256: sum, Size: size}
 	}
-	if wsl.ServiceBinary(ctx, wslRunner) == pin.SHA256 {
+	// The right binary is not enough: an install that stopped halfway also
+	// leaves it there, and running this again has to finish the job.
+	if wsl.ServiceBinary(ctx, wslRunner) == pin.SHA256 && wsl.Ready(ctx, wslRunner, serviceWait) == nil {
 		fmt.Fprintln(out, "The hobkeep service in the distro is up to date.")
 		return nil
 	}

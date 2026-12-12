@@ -155,9 +155,9 @@ func InstallService(ctx context.Context, w WSL, s Session, binary, sha256 string
 	return nil
 }
 
-// Ready boots the distro if needed and waits for the engine.
-func Ready(ctx context.Context, w WSL) error {
-	return waitInside(ctx, w, 2*time.Minute, "the hobkeep engine", "/usr/bin/test", "-S", engineSocket)
+// Ready boots the distro if needed and waits up to limit for the engine.
+func Ready(ctx context.Context, w WSL, limit time.Duration) error {
+	return waitInside(ctx, w, limit, "the hobkeep engine", "/usr/bin/test", "-S", engineSocket)
 }
 
 // Hobkeep runs a hobkeep command inside the distro. An exit code other

@@ -29,8 +29,9 @@ Assert ((Distros) -notcontains 'hobkeep') 'no hobkeep distro before the test'
 $before = Inbound
 
 & $Hobkeep wsl install --image $Image --linux-binary $LinuxBinary
-if ($LASTEXITCODE) { Inside 'systemctl --failed --no-pager; journalctl -b --no-pager -n 80' }
-Assert ($LASTEXITCODE -eq 0) 'wsl install'
+$code = $LASTEXITCODE  # Inside overwrites it
+if ($code) { Inside 'systemctl --failed --no-pager; journalctl -b --no-pager -n 80' }
+Assert ($code -eq 0) 'wsl install'
 Assert ((Distros) -contains 'hobkeep') 'the distro is registered'
 Assert ((Inbound) -eq 'Block') 'inbound to the WSL VM is blocked'
 
@@ -66,8 +67,9 @@ Assert ($LASTEXITCODE -eq 0 -and $again -match 'up to date') 'a second install i
 function Diagnose { Inside 'systemctl status hobkeep-engine --no-pager -n 40; journalctl -b --no-pager -n 120; free -m; df -h /' }
 $port = 7000
 $up = (& $Hobkeep up --port $port) -join "`n"
-if ($LASTEXITCODE) { Diagnose }
-Assert ($LASTEXITCODE -eq 0) 'hobkeep up'
+$code = $LASTEXITCODE
+if ($code) { Diagnose }
+Assert ($code -eq 0) 'hobkeep up'
 Assert ($up -match 'Password:') 'up printed the admin password once'
 & $Hobkeep models pull stories15m-q4_0
 Assert ($LASTEXITCODE -eq 0) 'models pull'
@@ -110,8 +112,9 @@ Assert ($LASTEXITCODE -eq 0) 'hobkeep down'
 Start-Sleep 5
 Assert ((wsl --list --running --quiet) -notcontains 'hobkeep') 'down stops the distro'
 & $Hobkeep up --port $port
-if ($LASTEXITCODE) { Diagnose }
-Assert ($LASTEXITCODE -eq 0) 'up after a cold start'
+$code = $LASTEXITCODE
+if ($code) { Diagnose }
+Assert ($code -eq 0) 'up after a cold start'
 Assert ((Chat $key).StatusCode -eq 200) 'it answers after a cold start'
 & $Hobkeep nonsense 2>$null
 Assert ($LASTEXITCODE -ne 0) 'a bad command fails'

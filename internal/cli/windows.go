@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -85,7 +86,7 @@ func runInDistro(cmd *cobra.Command, name string) error {
 			return fmt.Errorf("keeping the hobkeep distro running: %w", err)
 		}
 	}
-	if err := wsl.Ready(ctx, wslRunner); err != nil {
+	if err := wsl.Ready(ctx, wslRunner, 2*time.Minute); err != nil {
 		return err
 	}
 	err = wsl.Hobkeep(ctx, wslSession, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), osArgs()...)
@@ -110,7 +111,7 @@ func distroDoctor(ctx context.Context, skipEgress bool) []doctor.Result {
 	fail := func(err error) []doctor.Result {
 		return []doctor.Result{{ID: "distro", Title: "Inside the distro", Status: doctor.Fail, Detail: err.Error(), Fix: "hobkeep wsl install"}}
 	}
-	if err := wsl.Ready(ctx, wslRunner); err != nil {
+	if err := wsl.Ready(ctx, wslRunner, 2*time.Minute); err != nil {
 		return fail(err)
 	}
 	args := []string{"doctor", "--json"}

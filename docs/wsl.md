@@ -38,7 +38,8 @@ by [`distro/wsl/build.sh`](../distro/wsl/build.sh):
   so nothing in the distro can fetch packages. Updates come as a whole new
   signed image (a newer snapshot), never as patches in place.
 - **Small.** `minbase` plus systemd, D-Bus, `uidmap`, `iptables`,
-  `slirp4netns`, `ca-certificates` and Docker's rootless packages; no
+  `slirp4netns`, `procps`, `ca-certificates`, Docker's rootless packages
+  and its Compose plugin; no
   docs, man pages or locales. Rootful `docker.service`,
   `docker.socket` and `containerd.service` are masked: the stack runs
   in rootless Docker as the `_hobkeep` service user

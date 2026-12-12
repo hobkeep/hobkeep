@@ -9,3 +9,13 @@ id = "hobkeep-api-key"
 description = "hobkeep per-app API key"
 regex = '''\bhobkeep_[0-9a-f]{12}_[0-9A-Za-z]{43}\b'''
 keywords = ["hobkeep_"]
+
+# The catalog pins the SHA-256 of each model's chat template under the key
+# "tokenizer.chat_template", which the generic rule reads as a token.
+[[allowlists]]
+description = "chat-template hashes in the catalog"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^internal/catalog/catalog\.json$''']
+regexTarget = "line"
+regexes = ['''^\s*"tokenizer\.chat_template[a-z_.]*": "[0-9a-f]{64}",?\s*$''']

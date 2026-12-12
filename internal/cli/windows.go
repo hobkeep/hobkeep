@@ -108,6 +108,9 @@ func checkWindowsSpace(out io.Writer, ids []string) error {
 	if !e.Fits {
 		return fmt.Errorf("not enough space on the Windows drive that holds the models: %s", e.Reason)
 	}
+	if on, err := modelsOnWindowsDrive(); err != nil || on != "" {
+		return err // the distro sees that drive itself and shows the numbers
+	}
 	fmt.Fprintf(out, "Windows drive: %s free now, %s after the download. (The free space shown below is the distro's virtual disk.)\n",
 		storage.Bytes(v.Free), storage.Bytes(e.FreeAfter))
 	return nil

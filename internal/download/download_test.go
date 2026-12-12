@@ -335,3 +335,24 @@ func TestFetchVerifyHook(t *testing.T) {
 		t.Fatalf("existing: %v, calls %d", err, calls)
 	}
 }
+
+func TestExtensions(t *testing.T) {
+	r := newRig(t, func(r *rig) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(r.data) }
+	})
+	f := r.file
+	f.Name = "image.tar.gz"
+	if _, err := Fetch(context.Background(), f, r.dir, r.opts); err == nil {
+		t.Fatal("a .tar.gz was fetched with the default extensions")
+	}
+	o := r.opts
+	o.Extensions = []string{".tar.gz"}
+	if _, err := Fetch(context.Background(), f, r.dir, o); err != nil {
+		t.Fatal(err)
+	}
+	o.Extensions = []string{".tar.gz", ".PT"}
+	f.Name = "evil.pt"
+	if _, err := Fetch(context.Background(), f, r.dir, o); err == nil || !strings.Contains(err.Error(), "pickle") {
+		t.Fatalf("pickle extension allowed: %v", err)
+	}
+}

@@ -48,10 +48,15 @@ by [`distro/wsl/build.sh`](../distro/wsl/build.sh):
 
 ### Installing it
 
-`hobkeep wsl install --image hobkeep-wsl-rootfs-amd64.tar.gz` (Windows):
+`hobkeep wsl install` (Windows):
 
-1. Copies the image into the private `wsl` folder inside the hobkeep
-   directory, so it cannot be swapped between the check and the import.
+1. Downloads `hobkeep-wsl-rootfs-<arch>.tar.gz` from the GitHub release
+   matching this hobkeep's version into the private `wsl` folder inside the
+   hobkeep directory. Only github.com and its asset host are allowed, and
+   the connection is written to the egress log. A development build has no
+   release, so it asks for `--image FILE`, which copies a local file into
+   the same folder instead. Either way the image sits where it cannot be
+   swapped between the check and the import.
 2. Checks its size and SHA-256 against the pin in this binary and refuses
    anything else.
 3. Runs `%SystemRoot%\System32\wsl.exe --import hobkeep <hobkeep>\wsl\disk
@@ -67,8 +72,9 @@ distro named `hobkeep`, and only when the manifest recorded it. A `hobkeep`
 distro the manifest doesn't know about is reported, not removed, because
 it may be someone else's.
 
-For now `--image` is required. Downloading the image from the matching
-release comes with the installer.
+The release's cosign signature on the image is a second, public check.
+The install itself does not need it, because the hash compiled into the
+signed hobkeep binary already pins the exact bytes.
 
 To take Debian security updates, bump the snapshot in
 `distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size

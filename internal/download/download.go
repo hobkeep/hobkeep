@@ -49,6 +49,8 @@ type File struct {
 // .ckpt, .pkl) are refused outright: they execute code when loaded.
 var allowedExt = []string{".gguf"}
 
+var pickleExt = []string{".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle"}
+
 var (
 	nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
 	hashRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -59,12 +61,14 @@ var (
 const MaxSize = 256 << 30
 
 // Validate checks a File before any connection is made.
-func (f File) Validate(allow []string) error {
+func (f File) Validate(allow []string) error { return f.validate(allow, allowedExt) }
+
+func (f File) validate(allow, exts []string) error {
 	if !nameRE.MatchString(f.Name) || strings.Contains(f.Name, "..") {
 		return fmt.Errorf("bad file name %q", f.Name)
 	}
-	if !slices.Contains(allowedExt, strings.ToLower(filepath.Ext(f.Name))) {
-		return fmt.Errorf("%s: only %s files can be downloaded", f.Name, strings.Join(allowedExt, ", "))
+	if !slices.ContainsFunc(exts, func(e string) bool { return strings.HasSuffix(strings.ToLower(f.Name), e) }) {
+		return fmt.Errorf("%s: only %s files can be downloaded", f.Name, strings.Join(exts, ", "))
 	}
 	if !hashRE.MatchString(f.SHA256) {
 		return fmt.Errorf("%s: bad SHA-256 %q", f.Name, f.SHA256)
@@ -132,6 +136,10 @@ type Options struct {
 	Client *http.Client
 	// Stall is how long a transfer may go without a byte; 0 means 60s.
 	Stall time.Duration
+	// Extensions replaces the allowed file extensions (default: .gguf),
+	// for the few non-model files hobkeep fetches by a pinned hash, such
+	// as the WSL image. Pickle formats stay refused whatever it says.
+	Extensions []string
 	// Verify, if set, checks the file's contents after its size and
 	// SHA-256 match and before it is renamed into place (and checks an
 	// existing file). A file it refuses is deleted.
@@ -172,7 +180,14 @@ func Fetch(ctx context.Context, f File, dir string, o Options) (Result, error) {
 	if o.Log == nil {
 		return Result{}, errors.New("download: an egress log is required")
 	}
-	if err := f.Validate(o.Allow); err != nil {
+	exts := allowedExt
+	if o.Extensions != nil {
+		exts = o.Extensions
+	}
+	if slices.ContainsFunc(exts, func(e string) bool { return slices.Contains(pickleExt, strings.ToLower(e)) }) {
+		return Result{}, errors.New("download: pickle formats can never be downloaded")
+	}
+	if err := f.validate(o.Allow, exts); err != nil {
 		return Result{}, err
 	}
 	final := filepath.Join(dir, f.Name)

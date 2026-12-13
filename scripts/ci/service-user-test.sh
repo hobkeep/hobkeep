@@ -210,6 +210,8 @@ n=$(hk status --json | grep -c '"state": "running"')
 [ "$n" = 4 ] || fail "$n services running after turning the dashboards off, want 4"
 
 step "logs: readable without access to Docker"
+for _ in $(seq 30); do code=$(ask); [ "$code" = 200 ] && break; sleep 2; done
+[ "$code" = 200 ] || fail "request before reading the logs: $code"
 hk logs edge -n 20 | tee /tmp/hobkeep-logs
 grep -q '"host":"api"\|host=api' /tmp/hobkeep-logs || fail "no request in the edge's log"
 for s in llama-swap open-webui dns; do hk logs "$s" -n 5 | head -5; done

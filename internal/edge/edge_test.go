@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -116,6 +117,7 @@ func newFixture(t *testing.T) *fixture {
 		KeysFile:       keys,
 		MasterKeyFile:  write("master", f.master),
 		AdminTokenFile: write("admin", f.adminTok),
+		PauseFile:      filepath.Join(dir, "paused.json"),
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
@@ -606,5 +608,75 @@ func TestConfigValidation(t *testing.T) {
 	}
 	if _, err := New(&c, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
 		t.Fatal("weak admin token accepted")
+	}
+}
+
+func TestGameMode(t *testing.T) {
+	f := newFixture(t)
+	key := f.key(apikey.CreateOptions{Label: "t", Models: []string{apikey.All}, Routes: []apikey.Route{apikey.RouteChat}})
+	call := func(host, path, key string) *httptest.ResponseRecorder {
+		r := req{method: http.MethodPost, host: host + "." + DefaultDomain, path: path, body: `{"model":"small","messages":[]}`}
+		if key != "" {
+			r.hdr = map[string]string{"Authorization": "Bearer " + key}
+		}
+		if host == "chat" {
+			r.hdr = map[string]string{"Origin": "http://" + r.host}
+		}
+		return f.do(r)
+	}
+	if w := call("api", "/v1/chat/completions", key); w.Code != http.StatusOK {
+		t.Fatalf("before: %d %s", w.Code, w.Body)
+	}
+	if err := os.WriteFile(f.srv.cfg.PauseFile, []byte(`{"reason":"cs2.exe"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ host, path, key string }{
+		{"api", "/v1/chat/completions", key}, {"chat", "/api/chat/completions", ""},
+	} {
+		w := call(c.host, c.path, c.key)
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" || !strings.Contains(w.Body.String(), "paused while a game is running") {
+			t.Errorf("%s while paused: %d %s", c.host, w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), "cs2") {
+			t.Errorf("%s names the game to its client", c.host)
+		}
+	}
+	// Without a key, a client does not learn about the pause.
+	if w := call("api", "/v1/chat/completions", ""); w.Code != http.StatusUnauthorized {
+		t.Errorf("no key while paused: %d", w.Code)
+	}
+	// The rest of the chat app keeps working.
+	if w := f.do(req{host: "chat." + DefaultDomain, path: "/"}); w.Code != http.StatusOK {
+		t.Errorf("chat page while paused: %d", w.Code)
+	}
+	if err := os.Remove(f.srv.cfg.PauseFile); err != nil {
+		t.Fatal(err)
+	}
+	if w := call("api", "/v1/chat/completions", key); w.Code != http.StatusOK {
+		t.Errorf("after: %d", w.Code)
+	}
+}
+
+func TestRetryDial(t *testing.T) {
+	n := 0
+	refused := errors.New("connection refused")
+	flaky := func(context.Context, string, string) (net.Conn, error) {
+		if n++; n < 3 {
+			return nil, refused
+		}
+		c, _ := net.Pipe()
+		return c, nil
+	}
+	if c, err := retryDial(flaky, time.Minute)(context.Background(), "tcp", "x:1"); err != nil || c == nil || n != 3 {
+		t.Errorf("after %d tries: %v", n, err)
+	}
+	down := func(context.Context, string, string) (net.Conn, error) { return nil, refused }
+	if _, err := retryDial(down, 0)(context.Background(), "tcp", "x:1"); !errors.Is(err, refused) {
+		t.Errorf("out of patience: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := retryDial(down, time.Minute)(ctx, "tcp", "x:1"); !errors.Is(err, refused) {
+		t.Errorf("client gone: %v", err)
 	}
 }

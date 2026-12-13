@@ -61,7 +61,7 @@ func TestParseRejects(t *testing.T) {
 		"long":         good + "a",
 		"prefix":       "Hob" + good[3:],
 		"sep":          good[:len(Prefix)+idLen] + "-" + good[len(Prefix)+idLen+1:],
-		"upper id":     Prefix + strings.ToUpper(tok.ID) + "_" + tok.Secret,
+		"upper id":     Prefix + "ABCDEF012345_" + tok.Secret,
 		"bad secret":   good[:len(good)-1] + "!",
 		"space":        good[:len(good)-1] + " ",
 		"non-hex id":   Prefix + "zzzzzzzzzzzz_" + tok.Secret,

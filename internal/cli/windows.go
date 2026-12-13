@@ -38,6 +38,7 @@ var inDistro = map[string]bool{
 	"hobkeep up": true, "hobkeep down": true, "hobkeep status": true,
 	"hobkeep keys create": true, "hobkeep keys list": true, "hobkeep keys revoke": true, "hobkeep keys rotate": true,
 	"hobkeep models list": true, "hobkeep models pull": true, "hobkeep models verify": true, "hobkeep models recommend": true, "hobkeep models choose": true,
+	"hobkeep game on": true, "hobkeep game off": true, "hobkeep game status": true,
 	"hobkeep egress watch": true, "hobkeep storage": true, "hobkeep storage estimate": true,
 }
 

@@ -163,6 +163,7 @@ func Generate(p Params) (*Files, error) {
 		APIUpstream:    fmt.Sprintf("http://%s:%d", ServiceRuntime, runtimePort),
 		AdminUpstream:  fmt.Sprintf("http://%s:%d", ServiceRuntime, runtimePort),
 		KeysFile:       "/var/lib/hobkeep/edge/keys.json",
+		PauseFile:      "/var/lib/hobkeep/edge/paused.json",
 		MasterKeyFile:  "/run/secrets/upstream-api-key",
 		AdminTokenFile: "/run/secrets/edge-admin-token",
 	}); err != nil {

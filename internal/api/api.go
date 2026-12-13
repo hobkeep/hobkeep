@@ -5,6 +5,8 @@
 package api
 
 import (
+	"time"
+
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/buildinfo"
 	"github.com/hobkeep/hobkeep/internal/bundle"
@@ -39,6 +41,11 @@ const (
 	// allowed events too, since=SECONDS (0 for every event kept, default
 	// 3600), follow=true to keep the stream open for new events.
 	PathEgress = "/" + Version + "/egress"
+	// PathGame is game mode: GET returns GameStatus. PathGamePause (POST
+	// GamePauseRequest) and PathGameResume (POST) change and return it.
+	PathGame       = "/" + Version + "/game"
+	PathGamePause  = "/" + Version + "/game/pause"
+	PathGameResume = "/" + Version + "/game/resume"
 	// PathDoctor runs the engine's checks: GET, doctor.Report. Query:
 	// skip_egress=true leaves out the live egress probe.
 	PathDoctor = "/" + Version + "/doctor"
@@ -111,6 +118,21 @@ type ErrorResponse struct {
 type ModelsResponse struct {
 	Installed []string        `json:"installed"` // file names in the models folder
 	Catalog   []catalog.Model `json:"catalog"`
+}
+
+// GameStatus says whether game mode is on.
+type GameStatus struct {
+	Paused bool       `json:"paused"`
+	Reason string     `json:"reason,omitempty"`
+	Since  *time.Time `json:"since,omitempty"`
+}
+
+// MaxGameReason is the longest GamePauseRequest.Reason in bytes.
+const MaxGameReason = 100
+
+// GamePauseRequest is the body of POST /v1/game/pause.
+type GamePauseRequest struct {
+	Reason string `json:"reason,omitempty"`
 }
 
 // ModelsPullRequest is the body of POST /v1/models/pull.

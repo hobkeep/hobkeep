@@ -42,7 +42,7 @@ func (d *runtimeDocker) Run(_ context.Context, _ time.Duration, args ...string) 
 func TestPause(t *testing.T) {
 	ctx, root := context.Background(), t.TempDir()
 	d := &runtimeDocker{state: "running"}
-	if _, err := StartPause(ctx, d, root, ""); err == nil || len(d.calls) != 0 {
+	if _, err := StartPause(ctx, d, root, "", false); err == nil || len(d.calls) != 0 {
 		t.Fatalf("before the first up: %v %q", err, d.calls)
 	}
 	if err := os.MkdirAll(home.At(root).EdgeDir(), 0o700); err != nil {
@@ -58,11 +58,11 @@ func TestPause(t *testing.T) {
 
 	// A failed stop stays recorded, and the next try stops it.
 	d.fail = true
-	if _, err := StartPause(ctx, d, root, "cs2.exe"); err == nil || paused() == nil {
+	if _, err := StartPause(ctx, d, root, "cs2.exe", false); err == nil || paused() == nil {
 		t.Fatalf("failed stop: %v", err)
 	}
 	d.fail = false
-	p, err := StartPause(ctx, d, root, "other.exe")
+	p, err := StartPause(ctx, d, root, "other.exe", false)
 	if err != nil || d.state != "exited" || p.Reason != "cs2.exe" {
 		t.Fatalf("pause: %+v, state %s, %v", p, d.state, err)
 	}
@@ -83,7 +83,7 @@ func TestPause(t *testing.T) {
 
 	// With the stack down only the record changes.
 	d.state = ""
-	if _, err := StartPause(ctx, d, root, ""); err != nil || paused() == nil {
+	if _, err := StartPause(ctx, d, root, "", false); err != nil || paused() == nil {
 		t.Errorf("pause while down: %v", err)
 	}
 	if err := EndPause(ctx, d, root); err != nil || paused() != nil || len(d.calls) != n {

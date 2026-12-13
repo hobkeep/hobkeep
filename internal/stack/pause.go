@@ -19,6 +19,8 @@ import (
 type Pause struct {
 	Reason string    `json:"reason,omitempty"` // such as the game's process name
 	Since  time.Time `json:"since"`
+	// Auto is true when a watcher turned it on because a game started.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // ErrPaused means game mode is on.
@@ -46,13 +48,13 @@ func Paused(root string) (*Pause, error) {
 // unloading its models: an unloaded model comes back with the next request,
 // and Open WebUI reaches the runtime without passing the edge. Docker does
 // not restart a container that was stopped this way, even after a reboot.
-func StartPause(ctx context.Context, d Docker, root, reason string) (*Pause, error) {
+func StartPause(ctx context.Context, d Docker, root, reason string, auto bool) (*Pause, error) {
 	l := home.At(root)
 	// A second start keeps the first record, but stops the runtime again
 	// in case the first attempt did not finish.
 	p, err := Paused(root)
 	if err != nil || p == nil {
-		p = &Pause{Reason: reason, Since: time.Now().UTC()}
+		p = &Pause{Reason: reason, Since: time.Now().UTC(), Auto: auto}
 		if err := writePause(l, *p); err != nil {
 			return nil, err
 		}

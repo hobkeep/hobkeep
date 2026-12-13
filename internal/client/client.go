@@ -177,10 +177,17 @@ func (c *Client) Game(ctx context.Context) (api.GameStatus, error) {
 	return out, err
 }
 
-// GamePause turns game mode on.
-func (c *Client) GamePause(ctx context.Context, reason string) (api.GameStatus, error) {
+// GameList changes the games to watch for.
+func (c *Client) GameList(ctx context.Context, req api.GameListRequest) (api.GameStatus, error) {
 	var out api.GameStatus
-	err := c.post(ctx, c.long, api.PathGamePause, api.GamePauseRequest{Reason: reason}, &out)
+	err := c.post(ctx, c.long, api.PathGameList, req, &out)
+	return out, err
+}
+
+// GamePause turns game mode on.
+func (c *Client) GamePause(ctx context.Context, req api.GamePauseRequest) (api.GameStatus, error) {
+	var out api.GameStatus
+	err := c.post(ctx, c.long, api.PathGamePause, req, &out)
 	return out, err
 }
 

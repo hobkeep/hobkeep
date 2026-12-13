@@ -159,6 +159,32 @@ foreach ($i in 1..2) {
 }
 Assert (-not (Inside 'ls /mnt/c 2>/dev/null')) 'no other Windows folder is visible'
 
+
+# Game mode follows a pretend game, through the hidden watcher.
+& $Hobkeep up --port $port
+Assert ($LASTEXITCODE -eq 0) 'up for game mode'
+& $Hobkeep game add hobkeep-pretend-game.exe
+Assert ($LASTEXITCODE -eq 0) 'game add'
+function GameMode([bool]$want, [int]$seconds) {
+    foreach ($i in 1..$seconds) {
+        if ((& $Hobkeep game status --json | ConvertFrom-Json).paused -eq $want) { return $true }
+        Start-Sleep 1
+    }
+    return $false
+}
+$pretend = Join-Path $env:RUNNER_TEMP 'hobkeep-pretend-game.exe'
+Copy-Item "$env:SystemRoot\System32\PING.EXE" $pretend
+Assert (-not (& $Hobkeep game status --json | ConvertFrom-Json).paused) 'game mode is off before the game'
+$proc = Start-Process $pretend -ArgumentList '-n', '600', '127.0.0.1' -PassThru -WindowStyle Hidden
+Assert (GameMode $true 90) 'game mode starts with the game'
+& $Hobkeep game status
+Assert ((Chat $key).StatusCode -eq 503) 'requests are refused during the game'
+Stop-Process -Id $proc.Id -Force
+Assert (GameMode $false 90) 'game mode ends with the game'
+Assert ((Chat $key).StatusCode -eq 200) 'it answers after the game'
+& $Hobkeep down
+Assert ($LASTEXITCODE -eq 0) 'down after game mode'
+
 & $Hobkeep nonsense 2>$null
 Assert ($LASTEXITCODE -ne 0) 'a bad command fails'
 

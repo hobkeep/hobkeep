@@ -40,6 +40,8 @@ type stackDeps struct {
 
 	// busy serialises up and down: one at a time, a second gets 409.
 	busy sync.Mutex
+	// games serialises changes to the list of games.
+	games sync.Mutex
 	// pulling serialises model downloads.
 	pulling sync.Mutex
 	// catalog and pull are the model catalog and downloader.
@@ -115,6 +117,7 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.PathStorage, s.handleStorage)
 	mux.HandleFunc("POST "+api.PathStorageModelsDir, s.handleStorageModelsDir)
 	mux.HandleFunc("GET "+api.PathGame, s.handleGame)
+	mux.HandleFunc("POST "+api.PathGameList, s.handleGameList)
 	mux.HandleFunc("POST "+api.PathGamePause, s.handleGamePause)
 	mux.HandleFunc("POST "+api.PathGameResume, s.handleGameResume)
 	mux.HandleFunc("GET "+api.PathUpdate, s.handleUpdateStatus)

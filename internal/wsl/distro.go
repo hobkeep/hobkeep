@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"unicode/utf16"
 
@@ -43,6 +44,26 @@ func Installed(ctx context.Context, w WSL) (bool, error) {
 			return false, nil
 		}
 		return false, fmt.Errorf("wsl --list: %w", err)
+	}
+	for _, l := range strings.Split(decodeWSL(out), "\n") {
+		if strings.EqualFold(strings.TrimSpace(l), DistroName) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Running reports whether the hobkeep distro runs, without starting it.
+func Running(ctx context.Context, w WSL) (bool, error) {
+	out, err := w.Run(ctx, "--list", "--running", "--quiet")
+	if err != nil {
+		// With none running, wsl exits non-zero and says so in the user's
+		// language.
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return false, nil
+		}
+		return false, fmt.Errorf("wsl --list --running: %w", err)
 	}
 	for _, l := range strings.Split(decodeWSL(out), "\n") {
 		if strings.EqualFold(strings.TrimSpace(l), DistroName) {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/doctor"
+	"github.com/hobkeep/hobkeep/internal/game"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
@@ -26,9 +27,10 @@ import (
 
 // Replaced in tests.
 var (
-	wslSession wsl.Session = wsl.SystemWSL{}
-	osArgs                 = func() []string { return os.Args[1:] }
-	readyWait              = 90 * time.Second
+	wslSession   wsl.Session = wsl.SystemWSL{}
+	osArgs                   = func() []string { return os.Args[1:] }
+	readyWait                = 90 * time.Second
+	startWatcher             = game.StartWatcher
 )
 
 // inDistro are the commands that, on Windows, run inside the hobkeep WSL
@@ -39,6 +41,7 @@ var inDistro = map[string]bool{
 	"hobkeep keys create": true, "hobkeep keys list": true, "hobkeep keys revoke": true, "hobkeep keys rotate": true,
 	"hobkeep models list": true, "hobkeep models pull": true, "hobkeep models verify": true, "hobkeep models recommend": true, "hobkeep models choose": true,
 	"hobkeep game on": true, "hobkeep game off": true, "hobkeep game status": true,
+	"hobkeep game add": true, "hobkeep game remove": true,
 	"hobkeep egress watch": true, "hobkeep storage": true, "hobkeep storage estimate": true,
 }
 
@@ -309,6 +312,12 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if name == "up" || name == "game add" {
+		// It ends by itself when there are no games to watch for.
+		if err := startWatcher(); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "warning: not watching for games: %v\n", err)
+		}
 	}
 	if name == "down" {
 		return wsl.Stop(ctx, wslRunner)

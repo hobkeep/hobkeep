@@ -148,6 +148,20 @@ if hk up --port "$port"; then fail "up ended game mode"; fi
 hk game off
 code=$(ask); [ "$code" = 200 ] || fail "request after game mode: $code $(cat /tmp/hobkeep-answer)"
 
+step "game mode follows a pretend game"
+hk game add hobkeep-pretend-game
+running() { [ "$(asvc docker inspect -f '{{.State.Running}}' llama-swap)" = "$1" ]; }
+within() { for _ in $(seq "$1"); do if running "$2"; then return 0; fi; sleep 1; done; return 1; }
+hk game watch & watcher=$!
+sleep 5
+running true || fail "game mode without a game"
+(exec -a hobkeep-pretend-game python3 -c 'import time; time.sleep(25)') &
+within 20 false || fail "the runtime still runs during the game"
+hk game status
+within 60 true || fail "the runtime did not come back after the game"
+kill "$watcher" 2>/dev/null || true
+code=$(ask); [ "$code" = 200 ] || fail "request after the game: $code $(cat /tmp/hobkeep-answer)"
+
 hk down
 [ -z "$(asvc docker ps -q --filter label=io.hobkeep.managed=true)" ] || fail "containers left after down"
 

@@ -31,7 +31,7 @@ const (
 	// EdgeMetricsToken lets Prometheus read the edge's metrics and nothing
 	// else. The two Grafana secrets are its first admin login and its
 	// key for encrypting settings.
-	EdgeMetricsToken = "edge-metrics-token"
+	EdgeMetricsToken = "edge-metrics-token" // #nosec G101 -- a file name, not a credential
 	GrafanaAdminPass = "grafana-admin-password"
 	GrafanaSecretKey = "grafana-secret-key"
 	WebUISecretKey   = "webui-secret-key"     // Open WebUI session signing

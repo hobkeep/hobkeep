@@ -29,7 +29,7 @@ func dashboardFiles() (map[string][]byte, error) {
 		"global": map[string]any{"scrape_interval": "15s", "scrape_timeout": "5s"},
 		"scrape_configs": []any{map[string]any{
 			"job_name":       "hobkeep-edge",
-			"authorization":  map[string]string{"credentials_file": "/run/secrets/edge-metrics-token"},
+			"authorization":  map[string]string{"credentials_file": "/run/secrets/edge-metrics-token"}, // #nosec G101 -- a file path, not a credential
 			"static_configs": []any{map[string]any{"targets": []string{fmt.Sprintf("%s.%s:%d", edge.SubAdmin, edge.DefaultDomain, edge.DefaultPort)}}},
 		}},
 	})

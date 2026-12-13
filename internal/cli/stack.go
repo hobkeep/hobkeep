@@ -157,6 +157,11 @@ func newStatusCmd(o *options) *cobra.Command {
 				fmt.Fprintln(cmd.OutOrStdout(), "hobkeep is not running. Start it with: hobkeep up")
 				return nil
 			}
+			if st, err := gameStatus(cmd.Context(), o); err != nil {
+				fmt.Fprintf(cmd.ErrOrStderr(), "warning: game mode: %v\n", err)
+			} else if st.Paused {
+				printPaused(cmd.OutOrStdout(), st)
+			}
 			tw := tabwriter.NewWriter(cmd.OutOrStdout(), 0, 4, 2, ' ', 0)
 			fmt.Fprintln(tw, "SERVICE\tSTATE\tHEALTH\tPORTS\tIMAGE")
 			for _, r := range rows {

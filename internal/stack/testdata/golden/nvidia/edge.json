@@ -10,5 +10,6 @@
   "admin_upstream": "http://llama-swap:8080",
   "keys_file": "/var/lib/hobkeep/edge/keys.json",
   "master_key_file": "/run/secrets/upstream-api-key",
-  "admin_token_file": "/run/secrets/edge-admin-token"
+  "admin_token_file": "/run/secrets/edge-admin-token",
+  "pause_file": "/var/lib/hobkeep/edge/paused.json"
 }

@@ -170,6 +170,27 @@ func (c *Client) StackDown(ctx context.Context) error {
 	return c.post(ctx, c.long, api.PathStackDown, struct{}{}, &out)
 }
 
+// Game reports whether game mode is on.
+func (c *Client) Game(ctx context.Context) (api.GameStatus, error) {
+	var out api.GameStatus
+	err := c.get(ctx, api.PathGame, &out)
+	return out, err
+}
+
+// GamePause turns game mode on.
+func (c *Client) GamePause(ctx context.Context, reason string) (api.GameStatus, error) {
+	var out api.GameStatus
+	err := c.post(ctx, c.long, api.PathGamePause, api.GamePauseRequest{Reason: reason}, &out)
+	return out, err
+}
+
+// GameResume turns game mode off.
+func (c *Client) GameResume(ctx context.Context) (api.GameStatus, error) {
+	var out api.GameStatus
+	err := c.post(ctx, c.long, api.PathGameResume, struct{}{}, &out)
+	return out, err
+}
+
 // StackStatus lists the stack's containers.
 func (c *Client) StackStatus(ctx context.Context) ([]stack.ServiceStatus, error) {
 	var out []stack.ServiceStatus

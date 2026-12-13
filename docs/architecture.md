@@ -173,7 +173,7 @@ flowchart TB
 |---|---|
 | Grafana dashboards, Prometheus, Loki, Langfuse, alerts | v0.2 |
 | Web dashboard (localhost-only, authenticated, same engine API) | v0.2 |
-| Game mode (frees VRAM, queues then rejects requests, never reroutes to cloud) | v0.2 |
+| Game mode (frees VRAM, refuses requests, never reroutes to cloud; see [game-mode.md](game-mode.md)) | v0.2 |
 | Our own Go gateway between edge and llama-swap; sandboxed agents, MCP tools, local RAG | v0.3 to v0.4 |
 | Privacy guard, optional cloud fallback, Tailscale remote access, encrypted backup | v0.4 |
 | Safe updater with rollback, full security score, tray app | v0.5 |

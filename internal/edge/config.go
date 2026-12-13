@@ -58,6 +58,8 @@ type Config struct {
 	KeysFile       string `json:"keys_file"`
 	MasterKeyFile  string `json:"master_key_file"`
 	AdminTokenFile string `json:"admin_token_file"`
+	// PauseFile exists while game mode is on. Optional.
+	PauseFile string `json:"pause_file,omitempty"`
 
 	// MaxBodyBytes caps API request bodies the edge buffers to read the
 	// model name. Zero means DefaultMaxBody.

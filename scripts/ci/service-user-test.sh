@@ -133,6 +133,21 @@ for c in hobkeep-dns hobkeep-edge llama-swap open-webui; do
   asvc docker inspect --format '{{.Name}} {{json .HostConfig.CapDrop}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.Privileged}}' "$c" | tee /dev/stderr | grep -q '\["ALL"\] true false' || fail "$c baseline"
 done
 if asvc docker exec open-webui curl -sS -m 5 -o /dev/null https://example.com/ 2>/dev/null; then fail "open-webui reached the internet"; fi
+
+step "game mode stops the runtime, refuses requests, and resumes"
+ask() {
+  curl -sS -m 300 -o /tmp/hobkeep-answer -w '%{http_code}' -H "Host: api.hobkeep.localhost:$port" -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+    -d "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":4}" "http://127.0.0.1:$port/v1/chat/completions"
+}
+hk game on --reason cs2.exe
+[ "$(asvc docker inspect -f '{{.State.Running}}' llama-swap)" = false ] || fail "the runtime still runs in game mode"
+! pgrep -f llama-server >/dev/null || fail "a model is still loaded in game mode"
+code=$(ask); [ "$code" = 503 ] || fail "request in game mode: $code"
+hk status | grep "Game mode is on" | grep -q cs2.exe || fail "status does not show game mode"
+if hk up --port "$port"; then fail "up ended game mode"; fi
+hk game off
+code=$(ask); [ "$code" = 200 ] || fail "request after game mode: $code $(cat /tmp/hobkeep-answer)"
+
 hk down
 [ -z "$(asvc docker ps -q --filter label=io.hobkeep.managed=true)" ] || fail "containers left after down"
 

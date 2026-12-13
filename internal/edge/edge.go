@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -185,6 +186,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch sub {
 	case SubChat:
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/chat/completions") && s.paused() {
+			// Open WebUI's page shows the "detail" of a failed request.
+			in.reason = "game_mode"
+			h := rec.Header()
+			h.Set("Content-Type", "application/json")
+			h.Set("Cache-Control", "no-store")
+			h.Set("Retry-After", "60")
+			rec.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(rec).Encode(map[string]string{"detail": pausedMessage})
+			return
+		}
 		s.chatProxy.ServeHTTP(rec, r)
 	case SubAPI:
 		s.serveAPI(rec, r, in)
@@ -381,6 +393,13 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, in *reqInfo) {
 		return
 	}
 
+	// After the key checks, so only a valid key learns about the pause.
+	if s.paused() {
+		w.Header().Set("Retry-After", "60")
+		s.deny(w, in, http.StatusServiceUnavailable, "game_mode", pausedMessage)
+		return
+	}
+
 	switch {
 	case modelID != "":
 		if !rec.AllowsModel(modelID) {
@@ -404,6 +423,19 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, in *reqInfo) {
 	stripClientAuth(r.Header)
 	r.Header.Set("Authorization", "Bearer "+s.master)
 	s.apiProxy.ServeHTTP(w, r)
+}
+
+const pausedMessage = "hobkeep is paused while a game is running; try again later"
+
+// paused reports whether game mode is on. It only words the refusal: the
+// runtime is stopped, so nothing could answer. The file is checked on each
+// request because that always works on a bind mount and costs little.
+func (s *Server) paused() bool {
+	if s.cfg.PauseFile == "" {
+		return false
+	}
+	_, err := os.Lstat(s.cfg.PauseFile)
+	return err == nil
 }
 
 func authReason(err error) string {

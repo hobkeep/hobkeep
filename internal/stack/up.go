@@ -72,6 +72,11 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	if runtime.GOOS != "linux" {
 		return nil, errors.New("hobkeep up runs on Linux, and on Windows inside the hobkeep WSL distro; macOS comes in v0.2")
 	}
+	if p, err := Paused(o.Root); err != nil {
+		return nil, err
+	} else if p != nil {
+		return nil, fmt.Errorf("%w: run hobkeep game off first", ErrPaused)
+	}
 	if o.Port == 0 {
 		o.Port = edge.DefaultPort
 	}

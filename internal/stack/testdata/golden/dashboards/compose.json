@@ -186,7 +186,7 @@
       "init": true,
       "labels": {
         "io.hobkeep.class": "data",
-        "io.hobkeep.config-hash": "d481f6746f83c504",
+        "io.hobkeep.config-hash": "8921ea674f72faad",
         "io.hobkeep.managed": "true"
       },
       "logging": {

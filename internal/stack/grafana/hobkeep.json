@@ -32,10 +32,21 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "fixed",
-            "fixedColor": "red"
+            "mode": "thresholds"
           },
-          "noValue": "nothing"
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
         },
         "overrides": []
       },
@@ -58,7 +69,7 @@
             "type": "prometheus",
             "uid": "hobkeep"
           },
-          "expr": "max by (alertname) (ALERTS{alertstate=\"firing\"})",
+          "expr": "max by (alertname) (ALERTS{alertstate=\"firing\"}) or label_replace(vector(0) unless on() ALERTS{alertstate=\"firing\"}, \"alertname\", \"Nothing right now\", \"\", \"\")",
           "legendFormat": "{{alertname}}",
           "instant": true
         }

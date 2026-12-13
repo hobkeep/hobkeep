@@ -46,6 +46,9 @@ const (
 	PathGame       = "/" + Version + "/game"
 	PathGamePause  = "/" + Version + "/game/pause"
 	PathGameResume = "/" + Version + "/game/resume"
+	// PathGameList changes the games to watch for: POST GameListRequest,
+	// returns GameStatus.
+	PathGameList = "/" + Version + "/game/list"
 	// PathDoctor runs the engine's checks: GET, doctor.Report. Query:
 	// skip_egress=true leaves out the live egress probe.
 	PathDoctor = "/" + Version + "/doctor"
@@ -120,11 +123,19 @@ type ModelsResponse struct {
 	Catalog   []catalog.Model `json:"catalog"`
 }
 
-// GameStatus says whether game mode is on.
+// GameStatus says whether game mode is on, and which games turn it on.
 type GameStatus struct {
 	Paused bool       `json:"paused"`
 	Reason string     `json:"reason,omitempty"`
 	Since  *time.Time `json:"since,omitempty"`
+	Auto   bool       `json:"auto,omitempty"` // turned on by a watcher
+	Games  []string   `json:"games"`
+}
+
+// GameListRequest is the body of POST /v1/game/list: one of the two.
+type GameListRequest struct {
+	Add    string `json:"add,omitempty"`
+	Remove string `json:"remove,omitempty"`
 }
 
 // MaxGameReason is the longest GamePauseRequest.Reason in bytes.
@@ -133,6 +144,7 @@ const MaxGameReason = 100
 // GamePauseRequest is the body of POST /v1/game/pause.
 type GamePauseRequest struct {
 	Reason string `json:"reason,omitempty"`
+	Auto   bool   `json:"auto,omitempty"`
 }
 
 // ModelsPullRequest is the body of POST /v1/models/pull.

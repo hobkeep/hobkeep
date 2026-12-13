@@ -12,5 +12,6 @@ func TestMain(m *testing.M) {
 	if hostOS == "windows" {
 		hostOS = "linux"
 	}
+	startWatcher = func() error { return nil } // it would start this test binary
 	os.Exit(m.Run())
 }

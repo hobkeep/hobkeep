@@ -96,6 +96,7 @@ sudo sh -c 'cat /var/lib/hobkeep/data/logs/egress/egress-downloader-*.jsonl' | t
 [ -r /var/lib/hobkeep/data/logs/egress ] && fail "the egress log is readable by $USER"
 hk egress watch --all --follow=false --json | tee /dev/stderr | grep -q '"dest":"huggingface.co"' || fail "egress watch through the engine misses the download"
 hk models list
+hk models verify || fail "models verify failed on a fresh download"
 hk storage
 # Every check passes on the service install, the live egress probe
 # included (rootless Docker as _hobkeep).

@@ -77,8 +77,10 @@ A removable drive can be changed on another machine. Every `hobkeep up`
 re-checks each model's GGUF structure, size and pinned chat templates
 (see [downloads](downloads.md)), which covers the parser and template
 attack paths, but not a full SHA-256 of the weights, which would take
-minutes per start on an HDD. A `models verify` command for a full re-hash
-is planned.
+minutes per start on an HDD. `hobkeep models verify` does the full
+re-hash: it compares every model with the SHA-256 it was installed with,
+which is kept in the hobkeep directory, not on the drive. Run it after the
+drive has been in another machine.
 
 ### Uninstall
 

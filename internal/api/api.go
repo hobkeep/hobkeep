@@ -29,9 +29,12 @@ const (
 	PathKeys        = "/" + Version + "/keys"         // GET list, POST create
 	PathModels      = "/" + Version + "/models"       // GET, ModelsResponse
 	PathModelsPull  = "/" + Version + "/models/pull"  // POST, streams ModelsEvent lines
-	PathUpdate      = "/" + Version + "/update"       // GET, UpdateStatus
-	PathUpdateCheck = "/" + Version + "/update/check" // POST, UpdateStatus
-	PathStorage     = "/" + Version + "/storage"      // GET, storage.Status
+	// PathModelsVerify re-hashes the installed models: POST, streams
+	// ModelsEvent lines.
+	PathModelsVerify = "/" + Version + "/models/verify"
+	PathUpdate       = "/" + Version + "/update"       // GET, UpdateStatus
+	PathUpdateCheck  = "/" + Version + "/update/check" // POST, UpdateStatus
+	PathStorage      = "/" + Version + "/storage"      // GET, storage.Status
 	// PathEgress streams EgressLine objects (NDJSON). Query: all=true for
 	// allowed events too, since=SECONDS (0 for every event kept, default
 	// 3600), follow=true to keep the stream open for new events.
@@ -128,11 +131,19 @@ type StorageModelsDirRequest struct {
 	Path string `json:"path"`
 }
 
-// ModelsEvent is one line of the /v1/models/pull stream.
+// ModelsEvent is one line of the /v1/models/pull and /v1/models/verify
+// streams.
 type ModelsEvent struct {
 	Progress string         `json:"progress,omitempty"`
 	Result   *models.Result `json:"result,omitempty"`
-	Error    string         `json:"error,omitempty"`
+	// Verified ends a verify stream.
+	Verified *ModelsVerifyResponse `json:"verified,omitempty"`
+	Error    string                `json:"error,omitempty"`
+}
+
+// ModelsVerifyResponse is the outcome of a verify.
+type ModelsVerifyResponse struct {
+	Files []models.VerifiedFile `json:"files"`
 }
 
 // UpdateStatus is returned by GET /v1/update and POST /v1/update/check.

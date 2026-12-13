@@ -205,6 +205,16 @@ func TestModelsEndpoints(t *testing.T) {
 		t.Fatalf("unknown id: %v", err)
 	}
 
+	files, err := c.ModelsVerify(ctx, nil)
+	if err != nil || len(files) != 1 || files[0].Status != models.VerifyUnknown {
+		t.Fatalf("verify %+v %v", files, err)
+	}
+	s.stack.pulling.Lock()
+	if _, err := c.ModelsVerify(ctx, nil); err == nil || !strings.Contains(err.Error(), "409") {
+		t.Errorf("verify during a download: %v", err)
+	}
+	s.stack.pulling.Unlock()
+
 	s.stack.pull = func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error) {
 		return nil, models.ErrLicence
 	}

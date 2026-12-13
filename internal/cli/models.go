@@ -29,7 +29,7 @@ func newModelsCmd(o *options) *cobra.Command {
 			"immutable revision, a size and a SHA-256, and is verified before it enters\n" +
 			"the models folder. Every connection is written to the egress log.",
 	}
-	cmd.AddCommand(newModelsListCmd(o), newModelsPullCmd(o), newModelsRecommendCmd(o), newModelsChooseCmd(o))
+	cmd.AddCommand(newModelsListCmd(o), newModelsPullCmd(o), newModelsVerifyCmd(o), newModelsRecommendCmd(o), newModelsChooseCmd(o))
 	return cmd
 }
 
@@ -150,6 +150,66 @@ func newModelsPullCmd(o *options) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&accept, "accept-licence", false, "accept the model's licence (shown by hobkeep models list)")
+	return cmd
+}
+
+func newModelsVerifyCmd(o *options) *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "verify",
+		Short: "Re-hash installed models and compare them with what was installed",
+		Long: "Reads every model in full and compares its SHA-256 with the one it was\n" +
+			"installed with, which hobkeep keeps outside the models folder. Use it after\n" +
+			"a removable drive has been in another machine. It takes as long as reading\n" +
+			"the files: minutes for large models on a hard disk. Exits non-zero when a\n" +
+			"model changed or is missing.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			progress := func(l string) { fmt.Fprintln(cmd.ErrOrStderr(), l) }
+			var files []models.VerifiedFile
+			var err error
+			if c, ok := o.service(); ok {
+				files, err = c.ModelsVerify(cmd.Context(), progress)
+			} else {
+				var root string
+				if root, err = home.Default(); err != nil {
+					return err
+				}
+				files, err = models.Verify(cmd.Context(), root, progress)
+			}
+			if err != nil {
+				return err
+			}
+			bad := 0
+			for _, f := range files {
+				if f.Status == models.VerifyChanged || f.Status == models.VerifyMissing {
+					bad++
+				}
+			}
+			out := cmd.OutOrStdout()
+			if asJSON {
+				if err := writeJSON(out, api.ModelsVerifyResponse{Files: files}); err != nil {
+					return err
+				}
+			} else {
+				if len(files) == 0 {
+					fmt.Fprintln(out, "No models are installed.")
+				}
+				tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+				for _, f := range files {
+					fmt.Fprintf(tw, "%s\t%s\t%s\n", f.Status, f.Name, f.Detail)
+				}
+				if err := tw.Flush(); err != nil {
+					return err
+				}
+			}
+			if bad > 0 {
+				return fmt.Errorf("%d model file(s) changed or missing; delete a changed file and download it again with hobkeep models pull", bad)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
 	return cmd
 }
 

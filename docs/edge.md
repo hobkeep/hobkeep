@@ -100,3 +100,24 @@ reason), never from the client.
 The log is JSON lines on stdout, one per request: host, method, path
 (without the query string), status, bytes, duration, key id, refusal
 reason, and remote address. It never includes secrets, headers or bodies.
+
+## Metrics
+
+`GET /metrics` on the admin host, in Prometheus text format:
+
+| Metric | Meaning |
+|---|---|
+| `hobkeep_edge_requests_total`, `..._response_bytes_total`, `..._rejected_total` | Traffic by host and API key id; refusals by reason |
+| `hobkeep_model_first_byte_seconds`, `hobkeep_model_request_seconds` | Time until an answer starts and until it is complete, per model |
+| `hobkeep_model_prompt_tokens_total`, `..._output_tokens_total`, `..._output_seconds_total` | Tokens read and written, and the time spent writing: output tokens divided by seconds is the speed |
+| `hobkeep_model_requests_in_flight`, `hobkeep_game_mode` | What is going on now |
+
+- **No prompts or answers.** The edge keeps the last 8 KB of an answer in
+  memory until it ends, to read llama.cpp's token counts from it. Only numbers
+  are kept.
+- A client cannot add series: labels are key ids, hobkeep's own words, and
+  names of models that answered. Open WebUI counts as one key, so its users
+  are not told apart.
+- `metrics_token_file` names a second token that can read `/metrics` and
+  nothing else, so a metrics collector does not need the admin token.
+- The counters start at zero when the edge restarts.

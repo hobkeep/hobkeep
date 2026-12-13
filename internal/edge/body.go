@@ -52,34 +52,34 @@ func controlField(k string) bool {
 // duplicate, and the gateway's parser may differ. Exactly one key may fold
 // to "model", and it must be spelt "model", so the edge and the gateway
 // cannot disagree on which model was asked for.
-func (s *Server) checkBody(r *http.Request, rec apikey.Record) (int, string, string) {
+func (s *Server) checkBody(r *http.Request, rec apikey.Record) (model string, code int, reason, msg string) {
 	ct, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || ct != "application/json" {
-		return http.StatusUnsupportedMediaType, "bad_content_type", "send application/json"
+		return "", http.StatusUnsupportedMediaType, "bad_content_type", "send application/json"
 	}
 	if r.ContentLength > s.cfg.MaxBodyBytes {
-		return http.StatusRequestEntityTooLarge, "body_too_large", "request body too large"
+		return "", http.StatusRequestEntityTooLarge, "body_too_large", "request body too large"
 	}
 	body, err := readLimited(r.Body, s.cfg.MaxBodyBytes)
 	_ = r.Body.Close()
 	if errors.Is(err, errTooLarge) {
-		return http.StatusRequestEntityTooLarge, "body_too_large", "request body too large"
+		return "", http.StatusRequestEntityTooLarge, "body_too_large", "request body too large"
 	}
 	if err != nil {
-		return http.StatusBadRequest, "bad_body", "could not read body"
+		return "", http.StatusBadRequest, "bad_body", "could not read body"
 	}
-	model, code, reason, msg := modelFromBody(body)
+	model, code, reason, msg = modelFromBody(body)
 	if code != 0 {
-		return code, reason, msg
+		return "", code, reason, msg
 	}
 	if !rec.AllowsModel(model) {
-		return http.StatusForbidden, "model_scope", "this key may not use that model"
+		return "", http.StatusForbidden, "model_scope", "this key may not use that model"
 	}
 	r.Body = ioNopCloser(body)
 	r.ContentLength = int64(len(body))
 	r.Header.Del("Transfer-Encoding")
 	r.TransferEncoding = nil
-	return 0, "", ""
+	return model, 0, "", ""
 }
 
 // modelFromBody returns the model a request asks for, or a refusal.

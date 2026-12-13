@@ -31,6 +31,7 @@ type Server struct {
 	met    *metrics
 	master string
 	admin  string
+	scrape string            // may only read /metrics
 	hosts  map[string]string // host name -> sub
 
 	chatProxy, apiProxy, adminProxy *httputil.ReverseProxy
@@ -65,6 +66,11 @@ func New(cfg *Config, log *slog.Logger) (*Server, error) {
 		s.hosts[SubAdmin+"."+cfg.Domain] = SubAdmin
 		if s.admin, err = readSecret(cfg.AdminTokenFile); err != nil {
 			return nil, fmt.Errorf("admin token: %w", err)
+		}
+		if cfg.MetricsTokenFile != "" {
+			if s.scrape, err = readSecret(cfg.MetricsTokenFile); err != nil {
+				return nil, fmt.Errorf("metrics token: %w", err)
+			}
 		}
 		if cfg.AdminUpstream != "" {
 			if s.adminProxy, err = s.proxy(cfg.AdminUpstream, tr, false); err != nil {
@@ -345,15 +351,20 @@ func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request, in *reqInfo)
 		return
 	}
 	tok := bearer(r)
+	scrape := r.URL.Path == "/metrics" && r.Method == http.MethodGet
+	if scrape && s.scrape != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.scrape)) == 1 {
+		in.key = "metrics"
+		s.writeMetrics(w)
+		return
+	}
 	if subtle.ConstantTimeCompare([]byte(tok), []byte(s.admin)) != 1 {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="hobkeep-admin"`)
 		s.deny(w, in, http.StatusUnauthorized, "admin_auth", "unauthorized")
 		return
 	}
 	in.key = "admin"
-	if r.URL.Path == "/metrics" && r.Method == http.MethodGet {
-		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-		s.met.write(w)
+	if scrape {
+		s.writeMetrics(w)
 		return
 	}
 	if s.adminProxy == nil {
@@ -366,6 +377,11 @@ func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request, in *reqInfo)
 		r.Header.Set("Authorization", "Bearer "+s.master)
 	}
 	s.adminProxy.ServeHTTP(w, r)
+}
+
+func (s *Server) writeMetrics(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	s.met.write(w, s.paused())
 }
 
 // apiRoute maps an API path to a key-scope route and its one method.
@@ -439,17 +455,61 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request, in *reqInfo) {
 			r.Header.Del("Accept-Encoding")
 		}
 	default:
-		code, reason, msg := s.checkBody(r, rec)
+		model, code, reason, msg := s.checkBody(r, rec)
 		if code != 0 {
 			s.deny(w, in, code, reason, msg)
 			return
 		}
+		// Get an uncompressed answer back: its end carries the timings.
+		r.Header.Del("Accept-Encoding")
+		aw := &answerWriter{ResponseWriter: w, now: s.Now}
+		start := s.Now()
+		s.met.begin()
+		defer func() {
+			s.met.end()
+			// Not when the client left early: those times mean nothing.
+			if aw.status == http.StatusOK && !aw.first.IsZero() && r.Context().Err() == nil {
+				t, _ := findTimings(aw.tail)
+				s.met.answer(model, aw.first.Sub(start), s.Now().Sub(start), t)
+			}
+		}()
+		w = aw
 	}
 
 	stripClientAuth(r.Header)
 	r.Header.Set("Authorization", "Bearer "+s.master)
 	s.apiProxy.ServeHTTP(w, r)
 }
+
+// answerWriter times an answer and keeps its end, for the metrics. No text
+// of an answer is logged or kept after the request.
+type answerWriter struct {
+	http.ResponseWriter
+	now    func() time.Time
+	status int
+	first  time.Time
+	tail   []byte
+}
+
+func (a *answerWriter) WriteHeader(code int) {
+	if a.status == 0 && code >= 200 {
+		a.status = code
+	}
+	a.ResponseWriter.WriteHeader(code)
+}
+
+func (a *answerWriter) Write(b []byte) (int, error) {
+	if a.status == 0 {
+		a.status = http.StatusOK
+	}
+	if a.first.IsZero() && len(b) > 0 {
+		a.first = a.now()
+	}
+	a.tail = keepTail(a.tail, b)
+	return a.ResponseWriter.Write(b)
+}
+
+func (a *answerWriter) Unwrap() http.ResponseWriter { return a.ResponseWriter }
 
 const pausedMessage = "hobkeep is paused while a game is running; try again later"
 

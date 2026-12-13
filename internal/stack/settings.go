@@ -34,6 +34,12 @@ func loadSettings(l home.Layout) (Settings, error) {
 	return s, nil
 }
 
+// DashboardsOn reports whether the dashboards are switched on.
+func DashboardsOn(root string) bool {
+	s, err := loadSettings(home.At(root))
+	return err == nil && s.Dashboards
+}
+
 func (s Settings) save(l home.Layout) error {
 	b, err := marshal(s)
 	if err != nil {

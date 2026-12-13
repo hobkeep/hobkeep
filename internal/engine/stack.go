@@ -51,7 +51,9 @@ type stackDeps struct {
 	check     func(ctx context.Context, root string) (bundle.Status, error)
 	checking  sync.Mutex
 	autoCheck bool
-	pull      func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error)
+	// sampleLoad turns the load samples for the dashboards on.
+	sampleLoad bool
+	pull       func(context.Context, string, *catalog.Catalog, string, models.PullOptions) (*models.Result, error)
 }
 
 func defaultStackDeps() *stackDeps {
@@ -70,8 +72,9 @@ func defaultStackDeps() *stackDeps {
 		check: func(ctx context.Context, root string) (bundle.Status, error) {
 			return bundle.Check(ctx, root, bundle.Options{})
 		},
-		autoCheck: true,
-		pull:      models.Pull,
+		autoCheck:  true,
+		sampleLoad: true,
+		pull:       models.Pull,
 	}
 }
 

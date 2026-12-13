@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/load"
 )
 
 // Server is a configured hobkeep-edge.
@@ -393,6 +394,11 @@ func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request, in *reqInfo)
 func (s *Server) writeMetrics(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 	s.met.write(w, s.paused())
+	if s.cfg.LoadFile != "" {
+		if l, ok := load.Read(s.cfg.LoadFile, s.Now()); ok {
+			l.WriteMetrics(w)
+		}
+	}
 }
 
 // apiRoute maps an API path to a key-scope route and its one method.

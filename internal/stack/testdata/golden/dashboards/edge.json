@@ -13,5 +13,6 @@
   "master_key_file": "/run/secrets/upstream-api-key",
   "admin_token_file": "/run/secrets/edge-admin-token",
   "metrics_token_file": "/run/secrets/edge-metrics-token",
+  "load_file": "/var/lib/hobkeep/edge/load.json",
   "pause_file": "/var/lib/hobkeep/edge/paused.json"
 }

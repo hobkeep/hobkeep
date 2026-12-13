@@ -73,6 +73,7 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	errc := make(chan error, 1)
 	go func() { errc <- s.http.Serve(ln) }()
 	go s.updateLoop(ctx)
+	go s.loadLoop(ctx)
 
 	select {
 	case err := <-errc:

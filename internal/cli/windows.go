@@ -37,7 +37,7 @@ var (
 // distro. Everything else (wsl, update, hardware, doctor, uninstall) works
 // on Windows itself.
 var inDistro = map[string]bool{
-	"hobkeep up": true, "hobkeep down": true, "hobkeep status": true,
+	"hobkeep up": true, "hobkeep down": true, "hobkeep status": true, "hobkeep logs": true,
 	"hobkeep keys create": true, "hobkeep keys list": true, "hobkeep keys revoke": true, "hobkeep keys rotate": true,
 	"hobkeep models list": true, "hobkeep models pull": true, "hobkeep models verify": true, "hobkeep models recommend": true, "hobkeep models choose": true,
 	"hobkeep game on": true, "hobkeep game off": true, "hobkeep game status": true,
@@ -251,7 +251,7 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	if err != nil {
 		return err
 	}
-	if onDrive != "" && name != "down" {
+	if onDrive != "" && name != "down" && name != "logs" {
 		if _, err := os.Stat(onDrive); err != nil {
 			return fmt.Errorf("the models folder %s is missing; is its drive connected? (hobkeep storage set-models-dir changes it)", onDrive)
 		}

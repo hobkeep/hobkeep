@@ -66,6 +66,36 @@ func (c *Client) Stream(ctx context.Context, timeout time.Duration, w io.Writer,
 	return nil
 }
 
+// Logs returns the end of a container's log, stdout and stderr together,
+// each line starting with its time.
+func (c *Client) Logs(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	// #nosec G204 -- fixed absolute binary; callers validate arguments.
+	cmd := exec.CommandContext(ctx, c.path, append([]string{"logs", "--timestamps"}, args...)...)
+	cmd.Env = Env()
+	var out tail
+	cmd.Stdout, cmd.Stderr = &out, &out // one writer: exec keeps the order
+	if err := cmd.Run(); err != nil {
+		return nil, &Error{Err: err, Stderr: strings.TrimSpace(string(out.b[max(0, len(out.b)-1000):]))}
+	}
+	return out.b, nil
+}
+
+// tail keeps at least the last tailSize bytes written to it, so that a
+// container cannot fill our memory with its log.
+type tail struct{ b []byte }
+
+const tailSize = 4 << 20
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if n := len(t.b) - tailSize; n > tailSize {
+		t.b = append(t.b[:0], t.b[n:]...)
+	}
+	return len(p), nil
+}
+
 // Error is a failed docker command.
 type Error struct {
 	Err    error

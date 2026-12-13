@@ -209,6 +209,12 @@ hk up --port "$port" --dashboards=false
 n=$(hk status --json | grep -c '"state": "running"')
 [ "$n" = 4 ] || fail "$n services running after turning the dashboards off, want 4"
 
+step "logs: readable without access to Docker"
+hk logs edge -n 20 | tee /tmp/hobkeep-logs
+grep -q '"host":"api"\|host=api' /tmp/hobkeep-logs || fail "no request in the edge's log"
+for s in llama-swap open-webui dns; do hk logs "$s" -n 5 | head -5; done
+if hk logs postgres; then fail "logs of an unknown service"; fi
+
 hk down
 [ -z "$(asvc docker ps -q --filter label=io.hobkeep.managed=true)" ] || fail "containers left after down"
 

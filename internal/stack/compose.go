@@ -26,6 +26,9 @@ const (
 	ServiceEdge    = "hobkeep-edge"
 	ServiceRuntime = "llama-swap"
 	ServiceWebUI   = "open-webui"
+	// Only with the dashboards on.
+	ServicePrometheus = "hobkeep-prometheus"
+	ServiceGrafana    = "hobkeep-grafana"
 
 	NetCore    = "hobkeep_core"
 	NetIngress = "hobkeep_ingress"
@@ -82,6 +85,8 @@ type Params struct {
 	Models []Model
 	// NVIDIA runs the CUDA runtime image with the GPU attached.
 	NVIDIA bool
+	// Dashboards adds Prometheus and Grafana.
+	Dashboards bool
 	// Bootstrap is the first start of Open WebUI: its admin account is
 	// created from env, and the edge is left out so nothing can reach the
 	// sign-up page in that window.
@@ -91,10 +96,11 @@ type Params struct {
 
 // Files is the generator's output, relative to Layout.Config.
 type Files struct {
-	Compose   []byte // compose.json
-	Runtime   []byte // llama-swap.json (JSON is valid YAML)
-	DNS       []byte // dns.json
-	Edge      []byte // edge.json
+	Compose   []byte            // compose.json
+	Runtime   []byte            // llama-swap.json (JSON is valid YAML)
+	DNS       []byte            // dns.json
+	Edge      []byte            // edge.json
+	Extra     map[string][]byte // the dashboards' files by name
 	DNSServer netip.Addr
 }
 
@@ -144,18 +150,25 @@ func Generate(p Params) (*Files, error) {
 	dnsAddr := netip.AddrFrom4(dnsIP)
 	hosts := []string{edge.SubChat + "." + edge.DefaultDomain, edge.SubAPI + "." + edge.DefaultDomain, edge.SubAdmin + "." + edge.DefaultDomain}
 
+	if p.Dashboards = p.Dashboards && !p.Bootstrap; p.Dashboards {
+		hosts = append(hosts, edge.SubDash+"."+edge.DefaultDomain)
+	}
+
 	out := &Files{DNSServer: dnsAddr}
 	var err error
 
 	// hobkeep-dns: only the stack's own names resolve.
 	allow := append([]string{ServiceDNS, ServiceEdge, ServiceRuntime, ServiceWebUI}, hosts...)
+	if p.Dashboards {
+		allow = append(allow, ServicePrometheus, ServiceGrafana)
+	}
 	sort.Strings(allow)
 	if out.DNS, err = marshal(dnsguard.Config{Listen: ":53", Upstream: dnsguard.DefaultUpstream, Allow: allow, LogDir: "/var/log/hobkeep/egress"}); err != nil {
 		return nil, err
 	}
 
 	// hobkeep-edge. The *_file fields are paths, not credentials.
-	if out.Edge, err = marshal(edge.Config{ // #nosec G101 -- secret file paths, not secrets
+	ec := edge.Config{ // #nosec G101 -- secret file paths, not secrets
 		Listen:         ":" + strconv.Itoa(edge.DefaultPort),
 		Domain:         edge.DefaultDomain,
 		PublicPorts:    []int{p.Port, edge.DefaultPort},
@@ -166,7 +179,12 @@ func Generate(p Params) (*Files, error) {
 		PauseFile:      "/var/lib/hobkeep/edge/paused.json",
 		MasterKeyFile:  "/run/secrets/upstream-api-key",
 		AdminTokenFile: "/run/secrets/edge-admin-token",
-	}); err != nil {
+	}
+	if p.Dashboards {
+		ec.DashUpstream = fmt.Sprintf("http://%s:%d", ServiceGrafana, grafanaPort)
+		ec.MetricsTokenFile = "/run/secrets/" + secrets.EdgeMetricsToken
+	}
+	if out.Edge, err = marshal(ec); err != nil {
 		return nil, err
 	}
 
@@ -276,14 +294,28 @@ func Generate(p Params) (*Files, error) {
 			sec(secrets.UpstreamKey) + ":/run/secrets/upstream-api-key:ro",
 			sec(secrets.EdgeAdminToken) + ":/run/secrets/edge-admin-token:ro",
 		}
+		if p.Dashboards {
+			e["volumes"] = append(e["volumes"].([]string), sec(secrets.EdgeMetricsToken)+":/run/secrets/"+secrets.EdgeMetricsToken+":ro")
+		}
 		e["depends_on"] = []string{ServiceRuntime, ServiceWebUI}
 		e["mem_limit"] = "128m"
 		services[ServiceEdge] = e
 	}
 
+	if p.Dashboards {
+		if out.Extra, err = dashboardFiles(); err != nil {
+			return nil, err
+		}
+		addDashboards(p, services, baseline, coreNet, dnsAddr.String())
+	}
+
 	// A hash of each service's own config file in a label makes Compose
 	// recreate the service when only the file's content changed.
 	cfgHash := map[string][]byte{ServiceDNS: out.DNS, ServiceRuntime: out.Runtime, ServiceEdge: out.Edge}
+	if p.Dashboards {
+		cfgHash[ServicePrometheus] = out.Extra["prometheus.json"]
+		cfgHash[ServiceGrafana] = slices.Concat(out.Extra["grafana-source.yaml"], out.Extra["grafana-provider.yaml"], out.Extra["grafana-dashboard.json"])
+	}
 	for name, svc := range services {
 		sm := svc.(map[string]any)
 		sm["container_name"] = name

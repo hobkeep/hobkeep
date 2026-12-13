@@ -207,7 +207,7 @@ func (s *Server) handleUp(w http.ResponseWriter, r *http.Request) {
 	// leave a half-started stack behind.
 	ctx := context.WithoutCancel(r.Context())
 	res, err := s.stack.up(ctx, stack.Options{
-		Root: root, Port: req.Port, Subnet: pfx, AdminEmail: req.AdminEmail,
+		Root: root, Port: req.Port, Subnet: pfx, AdminEmail: req.AdminEmail, Dashboards: req.Dashboards,
 		Docker: d, Executable: exe, Out: ev,
 	})
 	ev.flushPartial()

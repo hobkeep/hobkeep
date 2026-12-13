@@ -164,6 +164,30 @@ within 60 true || fail "the runtime did not come back after the game"
 kill "$watcher" 2>/dev/null || true
 code=$(ask); [ "$code" = 200 ] || fail "request after the game: $code $(cat /tmp/hobkeep-answer)"
 
+step "dashboards: off by default, behind the edge with a login, no internet"
+hk up --port "$port" --dashboards | tee /tmp/hobkeep-up
+dash=$(awk '/Password:/ {print $2}' /tmp/hobkeep-up | tail -n1)
+n=$(hk status --json | grep -c '"state": "running"')
+[ "$n" = 6 ] || fail "$n services running with dashboards, want 6"
+for c in hobkeep-prometheus hobkeep-grafana; do
+  asvc docker inspect --format '{{.Name}} {{json .HostConfig.CapDrop}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.Privileged}} {{json .NetworkSettings.Ports}}' "$c" | tee /dev/stderr | grep '\["ALL"\] true false' | grep -vq HostPort || fail "$c baseline"
+done
+grafana() { curl -sS -m 10 -H "Host: dash.hobkeep.localhost:$port" "$@"; }
+for _ in $(seq 60); do [ "$(grafana -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/health")" = 200 ] && break; sleep 2; done
+code=$(grafana -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/search"); [ "$code" = 401 ] || fail "Grafana without a login: $code"
+grafana -u "admin:$dash" "http://127.0.0.1:$port/api/search" | grep -q '"uid":"hobkeep"' || fail "no hobkeep dashboard"
+code=$(ask); [ "$code" = 200 ] || fail "request with dashboards: $code"
+for _ in $(seq 30); do
+  tokens=$(grafana -u "admin:$dash" "http://127.0.0.1:$port/api/datasources/proxy/uid/hobkeep/api/v1/query?query=sum(hobkeep_model_output_tokens_total)")
+  echo "$tokens" | grep -q '"value":\[' && break; sleep 2
+done
+echo "$tokens" | grep -q '"value":\[' || fail "Prometheus has no token counts: $tokens"
+if asvc docker exec hobkeep-grafana curl -sS -m 5 -o /dev/null https://grafana.com/ 2>/dev/null; then fail "Grafana reached the internet"; fi
+hk doctor || fail "doctor fails with the dashboards on"
+hk up --port "$port" --dashboards=false
+n=$(hk status --json | grep -c '"state": "running"')
+[ "$n" = 4 ] || fail "$n services running after turning the dashboards off, want 4"
+
 hk down
 [ -z "$(asvc docker ps -q --filter label=io.hobkeep.managed=true)" ] || fail "containers left after down"
 

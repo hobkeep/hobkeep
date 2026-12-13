@@ -24,6 +24,7 @@ func newUpCmd(o *options) *cobra.Command {
 		port   int
 		subnet string
 		email  string
+		dash   bool
 	)
 	cmd := &cobra.Command{
 		Use:   "up",
@@ -38,10 +39,14 @@ func newUpCmd(o *options) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("--subnet: %w", err)
 			}
+			var dashboards *bool
+			if cmd.Flags().Changed("dashboards") {
+				dashboards = &dash
+			}
 			var res *stack.UpResult
 			modelsDir := "the models folder"
 			if c, ok := o.service(); ok {
-				res, err = c.StackUp(cmd.Context(), api.StackUpRequest{Port: port, Subnet: pfx.String(), AdminEmail: email},
+				res, err = c.StackUp(cmd.Context(), api.StackUpRequest{Port: port, Subnet: pfx.String(), AdminEmail: email, Dashboards: dashboards},
 					func(line string) { fmt.Fprintln(cmd.ErrOrStderr(), line) })
 				if err != nil {
 					return err
@@ -63,7 +68,7 @@ func newUpCmd(o *options) *cobra.Command {
 					return err
 				}
 				res, err = stack.Up(cmd.Context(), stack.Options{
-					Root: root, Port: port, Subnet: pfx, AdminEmail: email,
+					Root: root, Port: port, Subnet: pfx, AdminEmail: email, Dashboards: dashboards,
 					Docker: d, Executable: exe, Out: cmd.ErrOrStderr(),
 				})
 				if err != nil {
@@ -72,6 +77,9 @@ func newUpCmd(o *options) *cobra.Command {
 			}
 			w := cmd.OutOrStdout()
 			fmt.Fprintf(w, "\nhobkeep is up.\n  Chat: %s\n  API:  %s  (create a key: hobkeep keys create --label NAME)\n", res.ChatURL, res.APIURL)
+			if res.DashURL != "" {
+				fmt.Fprintf(w, "  Dashboards: %s\n", res.DashURL)
+			}
 			if res.GPU != "" {
 				fmt.Fprintf(w, "  Runs on: %s\n", res.GPU)
 			} else {
@@ -85,9 +93,13 @@ func newUpCmd(o *options) *cobra.Command {
 			if res.Bootstrapped {
 				fmt.Fprintf(w, "\nOpen WebUI admin (shown once; change the password after signing in):\n  Email:    %s\n  Password: %s\n", res.AdminEmail, res.AdminPassword)
 			}
+			if res.DashPassword != "" {
+				fmt.Fprintf(w, "\nDashboards login (change the password after signing in):\n  User:     admin\n  Password: %s\n", res.DashPassword)
+			}
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&dash, "dashboards", false, "run Prometheus and Grafana too; remembered until --dashboards=false")
 	cmd.Flags().IntVar(&port, "port", 7000, "loopback port for hobkeep-edge")
 	cmd.Flags().StringVar(&subnet, "subnet", stack.DefaultSubnet.String(), "IPv4 /24 for the internal network")
 	cmd.Flags().StringVar(&email, "admin-email", "admin@hobkeep.localhost", "Open WebUI admin login, used on first start")

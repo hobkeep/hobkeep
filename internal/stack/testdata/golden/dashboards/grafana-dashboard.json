@@ -1,0 +1,422 @@
+{
+  "uid": "hobkeep",
+  "title": "hobkeep",
+  "tags": [
+    "hobkeep"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Speed now",
+      "type": "stat",
+      "description": "Tokens per second while a model writes. Empty when nothing was asked.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "sum(rate(hobkeep_model_output_tokens_total[$__rate_interval])) / sum(rate(hobkeep_model_output_seconds_total[$__rate_interval]))",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Being answered",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_model_requests_in_flight",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Tokens written, last 24 h",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "sum(increase(hobkeep_model_output_tokens_total[24h]))",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Game mode",
+      "type": "stat",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "off",
+                  "color": "green"
+                },
+                "1": {
+                  "text": "on",
+                  "color": "orange"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_game_mode",
+          "legendFormat": ""
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Speed by model",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: tok/s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "rate(hobkeep_model_output_tokens_total[$__rate_interval]) / rate(hobkeep_model_output_seconds_total[$__rate_interval])",
+          "legendFormat": "{{model}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Tokens per minute",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "60 * sum(rate(hobkeep_model_prompt_tokens_total[$__rate_interval]))",
+          "legendFormat": "read"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "60 * sum(rate(hobkeep_model_output_tokens_total[$__rate_interval]))",
+          "legendFormat": "written"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Time until an answer starts",
+      "type": "timeseries",
+      "description": "Includes loading the model when it was not in memory.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, model) (rate(hobkeep_model_first_byte_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "{{model}} half within"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(hobkeep_model_first_byte_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "{{model}} 95% within"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Time until an answer is complete",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le, model) (rate(hobkeep_model_request_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "{{model}} half within"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(hobkeep_model_request_seconds_bucket[$__rate_interval])))",
+          "legendFormat": "{{model}} 95% within"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "API requests by key",
+      "type": "timeseries",
+      "description": "Keys are shown by id; hobkeep keys list names them. Open WebUI has its own key.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqpm",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "60 * sum by (key) (rate(hobkeep_edge_requests_total{host=\"api\"}[$__rate_interval]))",
+          "legendFormat": "{{key}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Refused requests by reason",
+      "type": "timeseries",
+      "description": "A rise in key_invalid or unknown_host can mean something on this computer is probing hobkeep.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqpm",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "60 * sum by (host, reason) (rate(hobkeep_edge_rejected_total[$__rate_interval]))",
+          "legendFormat": "{{host}}: {{reason}}"
+        }
+      ]
+    }
+  ]
+}

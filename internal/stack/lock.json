@@ -18,6 +18,18 @@
       "created": "2026-11-17",
       "user": "0:0",
       "signature": "unsigned-upstream"
+    },
+    "hobkeep-prometheus": {
+      "ref": "docker.io/prom/prometheus:v3.13.5-distroless@sha256:a50ed27b1ed863a606c301eacc3f1f89d18a5735a96da4798c3809c0d0894b2c",
+      "created": "2026-10-21",
+      "user": "",
+      "signature": "unsigned-upstream"
+    },
+    "hobkeep-grafana": {
+      "ref": "docker.io/grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101",
+      "created": "2026-11-24",
+      "user": "",
+      "signature": "unsigned-upstream"
     }
   }
 }

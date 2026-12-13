@@ -1,0 +1,21 @@
+{
+  "global": {
+    "scrape_interval": "15s",
+    "scrape_timeout": "5s"
+  },
+  "scrape_configs": [
+    {
+      "authorization": {
+        "credentials_file": "/run/secrets/edge-metrics-token"
+      },
+      "job_name": "hobkeep-edge",
+      "static_configs": [
+        {
+          "targets": [
+            "admin.hobkeep.localhost:7000"
+          ]
+        }
+      ]
+    }
+  ]
+}

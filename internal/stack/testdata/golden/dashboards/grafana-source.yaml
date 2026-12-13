@@ -1,0 +1,14 @@
+{
+  "apiVersion": 1,
+  "datasources": [
+    {
+      "access": "proxy",
+      "editable": false,
+      "isDefault": true,
+      "name": "hobkeep",
+      "type": "prometheus",
+      "uid": "hobkeep",
+      "url": "http://hobkeep-prometheus:9090"
+    }
+  ]
+}

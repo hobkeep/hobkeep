@@ -66,6 +66,9 @@ type StackUpRequest struct {
 	Port       int    `json:"port,omitempty"`
 	Subnet     string `json:"subnet,omitempty"`
 	AdminEmail string `json:"admin_email,omitempty"`
+	// Dashboards turns Prometheus and Grafana on or off; absent keeps the
+	// last choice.
+	Dashboards *bool `json:"dashboards,omitempty"`
 }
 
 // StackEvent is one line of the /v1/stack/up stream: progress lines, then

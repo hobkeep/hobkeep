@@ -51,7 +51,7 @@ func LoadLock() (*Lock, error) {
 	if l.Schema != 1 {
 		return nil, fmt.Errorf("stack lock: unsupported schema %d", l.Schema)
 	}
-	for _, name := range []string{ServiceRuntime, imageRuntimeCUDA, ServiceWebUI} {
+	for _, name := range []string{ServiceRuntime, imageRuntimeCUDA, ServiceWebUI, ServicePrometheus, ServiceGrafana} {
 		im, ok := l.Images[name]
 		if !ok {
 			return nil, fmt.Errorf("stack lock: no image for %s", name)

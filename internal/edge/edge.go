@@ -84,12 +84,38 @@ func New(cfg *Config, log *slog.Logger) (*Server, error) {
 func newTransport() *http.Transport {
 	return &http.Transport{
 		Proxy:                 nil,
-		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           retryDial((&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, dialPatience),
 		MaxIdleConns:          64,
 		MaxIdleConnsPerHost:   32,
 		IdleConnTimeout:       90 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Minute, // first token after a cold model load
 		ExpectContinueTimeout: time.Second,
+	}
+}
+
+// dialPatience is how long a request waits for an upstream that does not
+// accept connections yet.
+const dialPatience = 10 * time.Second
+
+type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
+
+// retryDial tries again for up to patience. An upstream that was just
+// started, such as the runtime after game mode, listens a moment later.
+// Nothing of the request has been sent yet, so a retry repeats nothing.
+func retryDial(dial dialFunc, patience time.Duration) dialFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		until := time.Now().Add(patience)
+		for {
+			c, err := dial(ctx, network, addr)
+			if err == nil || ctx.Err() != nil || !time.Now().Before(until) {
+				return c, err
+			}
+			select {
+			case <-ctx.Done():
+				return nil, err
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
 	}
 }
 

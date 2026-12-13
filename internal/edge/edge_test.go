@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -653,5 +654,29 @@ func TestGameMode(t *testing.T) {
 	}
 	if w := call("api", "/v1/chat/completions", key); w.Code != http.StatusOK {
 		t.Errorf("after: %d", w.Code)
+	}
+}
+
+func TestRetryDial(t *testing.T) {
+	n := 0
+	refused := errors.New("connection refused")
+	flaky := func(context.Context, string, string) (net.Conn, error) {
+		if n++; n < 3 {
+			return nil, refused
+		}
+		c, _ := net.Pipe()
+		return c, nil
+	}
+	if c, err := retryDial(flaky, time.Minute)(context.Background(), "tcp", "x:1"); err != nil || c == nil || n != 3 {
+		t.Errorf("after %d tries: %v", n, err)
+	}
+	down := func(context.Context, string, string) (net.Conn, error) { return nil, refused }
+	if _, err := retryDial(down, 0)(context.Background(), "tcp", "x:1"); !errors.Is(err, refused) {
+		t.Errorf("out of patience: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := retryDial(down, time.Minute)(ctx, "tcp", "x:1"); !errors.Is(err, refused) {
+		t.Errorf("client gone: %v", err)
 	}
 }

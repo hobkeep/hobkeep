@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hobkeep/hobkeep/internal/manifest"
 )
@@ -156,5 +157,30 @@ func TestBlockInboundFailures(t *testing.T) {
 	}
 	if len(ps.scripts) != 0 {
 		t.Errorf("a script ran for an invalid value: %q", ps.scripts)
+	}
+}
+
+// hungWSL never answers, as wsl.exe does now and then.
+type hungWSL struct{}
+
+func (hungWSL) Run(ctx context.Context, _ ...string) ([]byte, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func TestHungWSL(t *testing.T) {
+	oldP, oldS := probeLimit, stopLimit
+	probeLimit, stopLimit = 10*time.Millisecond, 10*time.Millisecond
+	t.Cleanup(func() { probeLimit, stopLimit = oldP, oldS })
+	if s := BootState(context.Background(), hungWSL{}); !strings.Contains(s, "dmesg") {
+		t.Errorf("boot state: %s", s)
+	}
+	if err := Stop(context.Background(), hungWSL{}); err == nil || !strings.Contains(err.Error(), "wsl --shutdown") {
+		t.Errorf("stop: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := Stop(ctx, hungWSL{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("stop, cancelled by the user: %v", err)
 	}
 }

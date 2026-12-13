@@ -161,7 +161,8 @@ func Ready(ctx context.Context, w WSL, limit time.Duration) error {
 }
 
 // BootState describes a distro that did not come up, for a bug report. A
-// wedged distro hangs some commands, so each has a limit.
+// wedged distro hangs some commands, so each has a limit: one inside, and
+// one on the Windows side, because wsl.exe itself can hang.
 func BootState(ctx context.Context, w WSL) string {
 	var b strings.Builder
 	for _, c := range [][]string{
@@ -171,11 +172,19 @@ func BootState(ctx context.Context, w WSL) string {
 		{"/usr/bin/journalctl", "-b", "--no-pager", "-n", "120"},
 		{"/usr/bin/dmesg"},
 	} {
-		out, err := runInside(ctx, w, append([]string{"/usr/bin/timeout", "-k", "2", "15"}, c...)...)
+		cctx, cancel := context.WithTimeout(ctx, probeLimit)
+		out, err := runInside(cctx, w, append([]string{"/usr/bin/timeout", "-k", "2", "15"}, c...)...)
+		cancel()
 		fmt.Fprintf(&b, "--- %s (%v)\n%s\n", strings.Join(c, " "), err, out)
 	}
 	return b.String()
 }
+
+// Replaced in tests.
+var (
+	probeLimit = 20 * time.Second // one command of BootState
+	stopLimit  = time.Minute      // wsl --terminate, normally a second or two
+)
 
 // Hobkeep runs a hobkeep command inside the distro. An exit code other
 // than zero comes back as *exec.ExitError.
@@ -192,7 +201,14 @@ func KeepRunning(s Session) error {
 // Stop shuts the distro down, which ends KeepRunning too and gives its
 // memory back to Windows when no other distro is running.
 func Stop(ctx context.Context, w WSL) error {
-	if out, err := w.Run(ctx, "--terminate", DistroName); err != nil {
+	tctx, cancel := context.WithTimeout(ctx, stopLimit)
+	defer cancel()
+	out, err := w.Run(tctx, "--terminate", DistroName)
+	if err != nil && tctx.Err() != nil && ctx.Err() == nil {
+		// Not done for the user: it stops their other distros too.
+		return errors.New("WSL does not respond; save your work in other WSL distros, run wsl --shutdown, and try again")
+	}
+	if err != nil {
 		return fmt.Errorf("wsl --terminate: %w: %s", err, strings.TrimSpace(decodeWSL(out)))
 	}
 	return nil

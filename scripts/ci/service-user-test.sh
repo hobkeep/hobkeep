@@ -191,6 +191,18 @@ if [ "${HOBKEEP_FAKE_GPU:-}" = 1 ]; then
   sudo cat /var/lib/hobkeep/data/state/edge/load.json; echo
   sudo jq -e '.gpus[0].busy_percent == 42 and .gpus[0].celsius == 61' /var/lib/hobkeep/data/state/edge/load.json >/dev/null || fail "the GPU's load is missing"
 fi
+for _ in $(seq 25); do
+  curl -sS -o /dev/null -H "Host: api.hobkeep.localhost:$port" -H "Authorization: Bearer $(head -c 12 /dev/urandom | base64)" "http://127.0.0.1:$port/v1/models"
+done
+code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Host: dash.hobkeep.localhost:$port" -H "Origin: http://evil.example" "http://127.0.0.1:$port/login")
+[ "$code" = 403 ] || fail "another website's request: $code"
+for _ in $(seq 30); do
+  alerts=$(grafana -u "admin:$dash" "http://127.0.0.1:$port/api/datasources/proxy/uid/hobkeep/api/v1/query?query=ALERTS")
+  echo "$alerts" | grep "Another website" | grep -q "without a valid API key" && break; sleep 2
+done
+echo "$alerts"
+echo "$alerts" | grep -q "Another website tried to use hobkeep" || fail "no alert for another website"
+echo "$alerts" | grep -q "Many requests without a valid API key" || fail "no alert for wrong keys"
 if asvc docker exec hobkeep-grafana curl -sS -m 5 -o /dev/null https://grafana.com/ 2>/dev/null; then fail "Grafana reached the internet"; fi
 hk doctor || fail "doctor fails with the dashboards on"
 hk up --port "$port" --dashboards=false

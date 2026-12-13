@@ -314,7 +314,7 @@ func Generate(p Params) (*Files, error) {
 	// recreate the service when only the file's content changed.
 	cfgHash := map[string][]byte{ServiceDNS: out.DNS, ServiceRuntime: out.Runtime, ServiceEdge: out.Edge}
 	if p.Dashboards {
-		cfgHash[ServicePrometheus] = out.Extra["prometheus.json"]
+		cfgHash[ServicePrometheus] = slices.Concat(out.Extra["prometheus.json"], out.Extra["alerts.json"])
 		cfgHash[ServiceGrafana] = slices.Concat(out.Extra["grafana-source.yaml"], out.Extra["grafana-provider.yaml"], out.Extra["grafana-dashboard.json"])
 	}
 	for name, svc := range services {

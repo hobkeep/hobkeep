@@ -217,6 +217,20 @@ grep -q '"host":"api"\|host=api' /tmp/hobkeep-logs || fail "no request in the ed
 for s in llama-swap open-webui dns; do hk logs "$s" -n 5 | head -5; done
 if hk logs postgres; then fail "logs of an unknown service"; fi
 
+step "web dashboard: one link, one tab, and no more than it needs"
+hk ui --port 7099 >/tmp/hobkeep-ui & ui=$!
+for _ in $(seq 20); do link=$(grep -o 'http://127.0.0.1:7099/#.*' /tmp/hobkeep-ui) && break; sleep 0.5; done
+[ -n "$link" ] || fail "hobkeep ui printed no link"
+uicode() { curl -sS -o /dev/null -w '%{http_code}' -m 20 "$@"; }
+[ "$(uicode http://127.0.0.1:7099/v1/stack/status)" = 401 ] || fail "the web dashboard answers without a token"
+tok=$(curl -sS --data "${link#*#}" http://127.0.0.1:7099/session | jq -r .token)
+[ "$(uicode --data "${link#*#}" http://127.0.0.1:7099/session)" = 401 ] || fail "the link works twice"
+curl -sS -H "Authorization: Bearer $tok" http://127.0.0.1:7099/v1/stack/status | jq -e 'map(select(.state == "running")) | length == 4' || fail "the web dashboard does not show the stack"
+[ "$(uicode -H "Authorization: Bearer $tok" http://127.0.0.1:7099/v1/keys)" = 404 ] || fail "the web dashboard reaches API keys"
+[ "$(uicode -H "Authorization: Bearer $tok" -H 'Host: evil.example:7099' http://127.0.0.1:7099/v1/stack/status)" = 421 ] || fail "the web dashboard answers to another name"
+pkill -TERM -u "$USER" -x hobkeep || fail "hobkeep ui is not running"
+wait "$ui" || fail "hobkeep ui did not stop cleanly"
+
 hk down
 [ -z "$(asvc docker ps -q --filter label=io.hobkeep.managed=true)" ] || fail "containers left after down"
 

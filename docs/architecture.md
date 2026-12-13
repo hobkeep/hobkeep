@@ -172,7 +172,7 @@ flowchart TB
 | Component | Release |
 |---|---|
 | Grafana and Prometheus, with alerts, optional (see [dashboards.md](dashboards.md)); Loki and Langfuse to come | v0.2 |
-| Web dashboard (localhost-only, authenticated, same engine API) | v0.2 |
+| Web dashboard (localhost-only, authenticated, same engine API; see [web-dashboard.md](web-dashboard.md)): first version, started by hand | v0.2 |
 | Game mode (frees VRAM, refuses requests, never reroutes to cloud; see [game-mode.md](game-mode.md)) | v0.2 |
 | Our own Go gateway between edge and llama-swap; sandboxed agents, MCP tools, local RAG | v0.3 to v0.4 |
 | Privacy guard, optional cloud fallback, Tailscale remote access, encrypted backup | v0.4 |

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hobkeep</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>hobkeep</h1>
+  <p id="state" role="status">Connecting…</p>
+  <a id="chat" class="button" target="_blank" rel="noopener noreferrer" hidden>Open chat</a>
+  <button id="game" type="button" hidden></button>
+</header>
+<p id="problem" role="alert" hidden></p>
+<main id="main" hidden>
+  <section>
+    <h2>Services</h2>
+    <table><thead><tr><th>Service</th><th>State</th><th>Health</th></tr></thead><tbody id="services"></tbody></table>
+  </section>
+  <section>
+    <h2>Models on this computer</h2>
+    <ul id="models"></ul>
+    <p class="note" id="hardware"></p>
+  </section>
+  <section>
+    <h2>Attempts to reach the internet</h2>
+    <p class="note">What hobkeep's containers tried in the last 24 hours and was refused.</p>
+    <ul id="egress"></ul>
+  </section>
+  <section>
+    <h2>Security check</h2>
+    <button id="check" type="button">Run the check</button>
+    <ul id="doctor"></ul>
+  </section>
+  <section class="wide">
+    <h2>Logs</h2>
+    <p><label>Service <select id="service"><option value="">all</option></select></label>
+    <button id="reload" type="button">Load</button></p>
+    <pre id="logs" tabindex="0" aria-label="Log lines"></pre>
+  </section>
+</main>
+</body>
+</html>

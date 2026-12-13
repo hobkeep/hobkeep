@@ -56,7 +56,7 @@ Every file also has its own `.sigstore.json` bundle, verified the same way.
 | File | What |
 |---|---|
 | `hobkeep-{linux,darwin,windows}-{amd64,arm64}[.exe]` | the CLI and engine |
-| `hobkeep-publish-linux-{amd64,arm64}` | the maintainers' catalog signer, for the offline boot ([offline-signing.md](offline-signing.md)) |
+| `hobkeep-publish-linux-{amd64,arm64}` | the maintainers' catalog tool, as hobkeep/data's CI uses it; built without YubiKey support ([catalog-keys.md](catalog-keys.md)) |
 | `hobkeep.cdx.json` | CycloneDX SBOM of the hobkeep binary's Go modules |
 | `SHA256SUMS` | checksums of all of the above |
 | `*.sigstore.json` | a cosign bundle for each file |

@@ -2,6 +2,7 @@ package tufrepo
 
 import (
 	"context"
+	"crypto"
 	"crypto/ed25519"
 	"net"
 	"net/http"
@@ -49,10 +50,11 @@ func initRepo(t *testing.T, k keys) string {
 	t.Helper()
 	dir := t.TempDir()
 	err := InitRoot(dir, RootKeys{
-		Root:      []ed25519.PrivateKey{k.root1, k.root2},
-		Targets:   k.targets.Public().(ed25519.PublicKey),
-		Snapshot:  k.snapshot.Public().(ed25519.PublicKey),
-		Timestamp: k.timestamp.Public().(ed25519.PublicKey),
+		Root:      []crypto.PublicKey{k.root1.Public(), k.root2.Public()},
+		Signers:   []crypto.Signer{k.root1, k.root2},
+		Targets:   k.targets.Public(),
+		Snapshot:  k.snapshot.Public(),
+		Timestamp: k.timestamp.Public(),
 	}, t0)
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +150,7 @@ func TestWrongKeysAreRefusedByTheClient(t *testing.T) {
 	dir := initRepo(t, k)
 	bad := k.signing()
 	bad.Targets = k.timestamp // a key the root does not name for targets
-	if err := Publish(dir, builtinCatalog(t), bad, t0); err == nil || !strings.Contains(err.Error(), "not signed by") {
+	if err := Publish(dir, builtinCatalog(t), bad, t0); err == nil || !strings.Contains(err.Error(), "not the targets key") {
 		t.Fatalf("release accepted targets signed with the wrong key: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "metadata", "1.targets.json")); err == nil {
@@ -165,7 +167,10 @@ func TestPublishRefusesBadInput(t *testing.T) {
 	if err := Publish(dir, []byte(`{"unknown": 1}`), k.signing(), t0); err == nil {
 		t.Fatal("published a catalog the client would refuse")
 	}
-	if err := InitRoot(dir, RootKeys{Root: []ed25519.PrivateKey{k.root1}}, t0); err == nil {
+	if err := InitRoot(dir, RootKeys{
+		Root: []crypto.PublicKey{k.root1.Public()}, Signers: []crypto.Signer{k.root1},
+		Targets: k.targets.Public(), Snapshot: k.snapshot.Public(), Timestamp: k.timestamp.Public(),
+	}, t0); err == nil {
 		t.Fatal("overwrote an existing root")
 	}
 }

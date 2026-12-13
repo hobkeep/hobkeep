@@ -35,23 +35,27 @@ rotation.
 
 | Role | Key | Expiry | Where it is |
 | --- | --- | --- | --- |
-| root | 2 keys, both required | 1 year | offline: passphrase-encrypted files on two separate USB drives |
-| targets | 1 key | 3 months | offline: passphrase-encrypted file on USB |
-| snapshot | 1 key | 1 month | online: hobkeep/data `signing` environment secret |
-| timestamp | 1 key | 7 days | online: hobkeep/data `signing` environment secret |
+| root | 3 keys, any 2 sign | 1 year | a YubiKey (generated on the device), an encrypted key file in a password manager, an encrypted paper backup |
+| targets | 1 key | 3 months | hobkeep/data `targets` environment secret; every use waits for the maintainer's approval |
+| snapshot | 1 key | 1 month | hobkeep/data `signing` environment secret |
+| timestamp | 1 key | 7 days | hobkeep/data `signing` environment secret |
 
-Root and targets keys are used only from a clean offline boot
-([offline-signing.md](offline-signing.md)). Only the snapshot and
-timestamp keys are online: on their own they can re-sign what is already
-published or hold back a newer catalog (a freeze, which clients detect by
-the expiry), but they cannot publish a catalog the targets key did not
-sign.
+[catalog-keys.md](catalog-keys.md) is the runbook, and also covers the
+threat model of this split: what each compromise or loss costs, and how
+to recover from it. In short, no single compromise (the password manager,
+the signing machine, the house) reaches two root keys, and no single
+loss leaves fewer than two. The snapshot and timestamp keys on their own
+can re-sign what is already published or hold back a newer catalog (a
+freeze, which clients detect by the expiry), but they cannot publish a
+catalog the targets key did not sign. The targets key is the online
+weak point: it is guarded by GitHub's environment approval, and so by
+the maintainer's GitHub account and its hardware second factor.
 
-Key files are a step down from hardware keys: malware on the signing
-machine could copy a key while it is unlocked. The clean offline boot is
-the mitigation. Moving to hardware keys later is a root rotation (the
-current root signs its successor), so installed clients follow without a
-reinstall.
+Key types are Ed25519 and ECDSA P-256 (for YubiKeys before firmware 5.7).
+`hobkeep-publish` refuses any other type, a key reused across roles, and a
+root that does not verify against its own threshold before it is written.
+A key change is a root rotation (the current root signs its successor),
+so installed clients follow without a reinstall.
 
 Release binaries and the WSL image are signed with keyless cosign (GitHub
 OIDC): no long-lived key, and every signature is in the public Rekor
@@ -96,44 +100,60 @@ is followed and persisted, after which the old timestamp key is refused.
 The repository is [hobkeep/data](https://github.com/hobkeep/data), served by
 GitHub Pages at `https://hobkeep.github.io/data`, the one host the client
 allows. `cmd/hobkeep-publish` writes it; it never touches the network.
-Signing is split so that the targets key never goes online:
+Changes reach `main` of hobkeep/data by pull request: `catalog.json`, and
+new root versions in `root/N.root.json` (signed on the maintainer's
+machine with `init-root` or `next-root`). On merge, its `sign` workflow:
 
-1. **Offline**, from a clean boot (runbook: [offline-signing.md](offline-signing.md)):
+1. **Checks roots**: `hobkeep-publish add-root` publishes each new root
+   only if it is the next version and is signed by the threshold of the
+   current root and of its own.
+2. **Waits for approval**, then signs the targets in the `targets`
+   environment:
    `hobkeep-publish sign-targets -dir SITE -catalog catalog.json -targets-key K -out signed/`
    checks the catalog with the client's own strict parser and size cap
-   (a catalog the client would refuse is never signed) and writes
-   `signed/targets.json` (the next version) and `signed/catalog.json`.
-   These go to hobkeep/data `main` in a pull request.
-2. **Online**, hobkeep/data's `publish` workflow on merge:
+   (a catalog the client would refuse is never signed) and writes the next
+   targets version.
+3. **Releases** in the `signing` environment:
    `hobkeep-publish release -dir SITE -staged signed/ -snapshot-key K -timestamp-key K`
    refuses targets that are not signed by the key(s) the newest root
    names for targets, are not exactly the next version, have expired, or
    do not name exactly this catalog; then writes
    `targets/<sha256>.catalog.json`, the targets file byte for byte as
    signed, and the next snapshot and timestamp.
-3. **Daily**, `refresh` re-signs the timestamp with a new 7-day expiry, so
-   a quiet catalog does not look frozen.
+
+Monthly, `sign` re-signs an unchanged catalog when its targets expire
+within 45 days (with approval again). Daily, `refresh` re-signs the
+timestamp with a new 7-day expiry, so a quiet catalog does not look
+frozen, and fails loudly when the targets or the root are close to
+expiring.
 
 Keys come from `hobkeep-publish keygen [-encrypt] KEYFILE`: Ed25519,
-PKCS#8, mode 0600, never overwriting. `-encrypt` (for offline keys)
+PKCS#8, mode 0600, never overwriting. `-encrypt` (for the root key files)
 encrypts with scrypt (N=2^17, r=8, p=1) and NaCl secretbox, the format
 TUF and Sigstore tooling use; passphrases are at least 16 characters and
 are read from the terminal only, never from flags or the environment.
-`init-root` writes `metadata/1.root.json` with consistent snapshots on and
-a threshold of every root key given (2 of 2).
+`init-root` writes `metadata/1.root.json` with consistent snapshots on;
+root keys that do not sign this time (the paper backup) are named with
+`-root-pub`, and `-threshold` sets how many must sign (2 of 3).
+`next-root` writes the next version: a yearly renewal, or adding,
+removing and replacing keys. Keys on a YubiKey are named `yubikey:9c` in a
+`hobkeep-publish` built with `-tags yubikey` (cgo and PC/SC; release
+binaries leave it out). `pubkey` checks the YubiKey's attestation (the key
+was generated on the device and cannot be exported; PIN and touch for
+every signature) up to Yubico's CA.
 
 `internal/tufrepo` tests publish with this code and read the result with
 the real client over TLS: first and second publishes, a refresh after the
 timestamp expired, targets signed by the wrong key, a different catalog,
 expired targets and a replayed targets version (all refused before
-anything is written), offline-signed targets written byte for byte, and
+anything is written), targets written byte for byte as signed, roots of 2 of 3 keys including ECDSA P-256 hardware keys, renewal, replacing a lost YubiKey with the other two keys, a forged one-key root refused by `add-root`, and
 encrypted keys (wrong passphrase, no passphrase and short passphrases
 refused).
 
 ## Not yet
 
 - The real keys: they come from the key ceremony in
-  [offline-signing.md](offline-signing.md), a release blocker. Until then
+  [catalog-keys.md](catalog-keys.md), a release blocker. Until then
   hobkeep/data is signed with **test keys**, and the binary's `root.json`
   stays empty, so the built-in catalog is used.
 - Benchmark data, security advisories and the source allowlist join the

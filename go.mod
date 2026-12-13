@@ -5,6 +5,7 @@ go 1.27.5
 require (
 	charm.land/bubbletea/v2 v2.2.0
 	charm.land/lipgloss/v2 v2.1.1
+	github.com/go-piv/piv-go/v2 v2.6.0
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1
 	github.com/sigstore/sigstore v1.11.4
 	github.com/spf13/cobra v1.10.2

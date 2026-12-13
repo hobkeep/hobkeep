@@ -201,12 +201,22 @@ jobs:
         run: go test -count=1 -timeout 40m -run 'RealDockerGPU' -v ./internal/stack
 
   service-user:
-    name: service user test (real systemd)
+    name: service user test (${{ matrix.name }})
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
     runs-on: ubuntu-latest
     permissions:
       contents: read
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: real systemd
+            gpu: "0"
+          # An NVIDIA GPU passed in the way WSL does it, with NVIDIA's own
+          # toolkit and a stand-in driver.
+          - name: WSL GPU
+            gpu: "1"
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -235,7 +245,12 @@ jobs:
           sysctl kernel.apparmor_restrict_unprivileged_userns || true
       - name: Build
         run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/hobkeep" ./cmd/hobkeep
+      - name: Install the stand-in WSL GPU
+        if: matrix.gpu == '1'
+        run: sudo sh scripts/ci/wsl-gpu/setup.sh
       - name: Run the service user test
+        env:
+          HOBKEEP_FAKE_GPU: ${{ matrix.gpu }}
         run: ./scripts/ci/service-user-test.sh "$RUNNER_TEMP/hobkeep"
       - name: Engine and Docker logs on failure
         if: failure()
@@ -243,5 +258,5 @@ jobs:
           id _hobkeep || true
           sudo systemctl show "user@$(id -u _hobkeep).service" -p Environment || true
           sudo systemctl --user -M _hobkeep@ show-environment || true
-          sudo journalctl -u hobkeep-engine --no-pager -n 100 || true
+          sudo journalctl -u hobkeep-engine -u nvidia-cdi-refresh --no-pager -n 100 || true
           sudo journalctl _UID=$(id -u _hobkeep 2>/dev/null || echo 0) --no-pager -n 150 || true

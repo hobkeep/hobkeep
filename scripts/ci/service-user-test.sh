@@ -4,6 +4,9 @@
 # reaches it through the group socket without sudo, nothing runs as the
 # login user, the service user and its containers cannot read the login
 # user's files, and uninstall leaves nothing behind.
+#
+# With HOBKEEP_FAKE_GPU=1, after wsl-gpu/setup.sh, it also checks that an
+# NVIDIA GPU passed in the way WSL does it reaches the model runtime.
 set -euo pipefail
 
 bin=$1
@@ -64,6 +67,18 @@ pid=$(systemctl show -p MainPID --value hobkeep-engine)
 [ -z "$(sudo ls -A "/proc/$pid/root/home")" ] || fail "/home is visible to the engine"
 rm -f "$canary"
 
+if [ "${HOBKEEP_FAKE_GPU:-}" = 1 ]; then
+  step "NVIDIA's service describes the GPU after Docker started, as it may at boot"
+  [ -z "$(ls -A /run/cdi)" ] || fail "/run/cdi is not empty before the refresh"
+  sudo systemctl restart nvidia-cdi-refresh.service
+  cat /run/cdi/nvidia.yaml
+  for _ in $(seq 20); do
+    asvc docker info --format '{{json .DiscoveredDevices}}' | grep -q 'nvidia.com/gpu=all' && break
+    sleep 1
+  done
+  asvc docker info --format '{{json .DiscoveredDevices}}' | tee /dev/stderr | grep -q 'nvidia.com/gpu=all' || fail "rootless Docker does not see the GPU"
+fi
+
 step "hobkeep up through the service (as $USER, no sudo)"
 port=7300
 hk() { sg hobkeep -c "$bin $*"; }
@@ -87,7 +102,17 @@ hk storage
 hk doctor || fail "hobkeep doctor found a failing check on the service install"
 hk doctor --json | jq -e '.results[] | select(.id=="egress") | .status=="pass"' || fail "the live egress probe did not pass"
 hk storage estimate stories15m-q4_0
-hk up --port "$port"
+hk up --port "$port" 2>&1 | tee "$RUNNER_TEMP/up2.txt"
+if [ "${HOBKEEP_FAKE_GPU:-}" = 1 ]; then
+  grep -q "Runs on: NVIDIA GeForce RTX 5060 Ti" "$RUNNER_TEMP/up2.txt" || fail "up did not pick the GPU"
+  asvc docker exec llama-swap ls -l /dev/dxg || fail "no /dev/dxg in the runtime"
+  # What CUDA programs look up by name: the cache NVIDIA's hook writes.
+  asvc docker exec llama-swap ldconfig -p | tee /dev/stderr | grep -q 'libcuda.so.1 .*/usr/lib/wsl/drivers/' || fail "the runtime cannot find the driver's CUDA library"
+  for c in hobkeep-dns hobkeep-edge open-webui; do
+    r=$(asvc docker inspect --format '{{json .HostConfig.DeviceRequests}}' "$c")
+    case "$r" in null | "[]") ;; *) fail "$c has devices: $r" ;; esac
+  done
+fi
 
 step "a per-app key through the service, and a chat completion through the edge"
 key=$(hk keys create --label ci --models "$model" 2>/dev/null | head -n1)
@@ -115,7 +140,7 @@ sudo "$bin" system uninstall --yes
 ! id _hobkeep 2>/dev/null || fail "_hobkeep still exists"
 ! getent group hobkeep >/dev/null || fail "hobkeep group still exists"
 ! grep -q '^_hobkeep:' /etc/subuid /etc/subgid || fail "subordinate ids left"
-for p in /etc/systemd/system/hobkeep-engine.service /etc/systemd/user/hobkeep-docker.service /usr/local/lib/hobkeep /etc/hobkeep /var/lib/hobkeep /run/hobkeep; do
+for p in /etc/systemd/system/hobkeep-engine.service /etc/systemd/user/hobkeep-docker.service /etc/tmpfiles.d/hobkeep.conf /usr/local/lib/hobkeep /etc/hobkeep /var/lib/hobkeep /run/hobkeep; do
   [ ! -e "$p" ] || fail "$p left behind"
 done
 ! systemctl is-enabled --quiet hobkeep-engine 2>/dev/null || fail "engine unit still enabled"

@@ -13,8 +13,9 @@ by [`distro/wsl/build.sh`](../distro/wsl/build.sh):
 - **Pinned inputs.** The builder image by digest, every Debian package
   from one snapshot.debian.org timestamp, Docker's packages
   (`docker-ce`, `docker-ce-rootless-extras`, `containerd.io`) by exact
-  version from Docker's repo, checked against Docker's vendored key and
-  its fingerprint, and the clock by `SOURCE_DATE_EPOCH`.
+  version from Docker's repo and, on x86, `nvidia-container-toolkit-base`
+  from NVIDIA's, each checked against the vendored key and its
+  fingerprint, and the clock by `SOURCE_DATE_EPOCH`.
 - **Reproducible.** Two builds of the same commit give the same bytes.
   CI builds it twice and compares, so anyone can rebuild it and check.
 - **Pinned in the binary.** The tarball's SHA-256 and size are in
@@ -116,8 +117,10 @@ home that may only talk to the engine's socket.
 - `hobkeep doctor` checks the Windows side and then runs doctor inside the
   distro.
 
-Not supported yet: an NVIDIA GPU in the distro (models run on the CPU), and
-keeping models on another drive.
+An NVIDIA GPU is passed in by WSL and used when there is one; see
+[gpu.md](gpu.md#on-windows). This has not yet been run on a real card.
+
+Not supported yet: keeping models on another drive.
 
 To take Debian security updates, bump the snapshot in
 `distro/wsl/mkrootfs.sh`; the rootfs CI job prints the new hash and size

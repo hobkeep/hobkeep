@@ -37,6 +37,7 @@ const (
 	DockerUnit   = "hobkeep-docker.service"
 	EngineUnitAt = "/etc/systemd/system/" + EngineUnit
 	DockerUnitAt = "/etc/systemd/user/" + DockerUnit
+	TmpfilesAt   = "/etc/tmpfiles.d/hobkeep.conf"
 	SocketPath   = "/run/hobkeep/engine.sock"
 	ManifestDir  = "/etc/hobkeep"
 	ManifestPath = ManifestDir + "/system.jsonl"
@@ -307,7 +308,7 @@ func Install(ctx context.Context, o Options) error {
 	}
 
 	// 5. Files: the binary (root-owned, so the service cannot replace its
-	// own executable) and the two units.
+	// own executable), the two units and the tmpfiles entry.
 	if err := o.writeFile(m, BinaryPath, 0o755, func(w io.Writer) error {
 		f, err := os.Open(o.Binary) // #nosec G304 -- our own executable
 		if err != nil {
@@ -329,6 +330,15 @@ func Install(ctx context.Context, o Options) error {
 		_, err := io.WriteString(w, engineUnit(svc.UID))
 		return err
 	}); err != nil {
+		return err
+	}
+	if err := o.writeFile(m, TmpfilesAt, 0o644, func(w io.Writer) error {
+		_, err := io.WriteString(w, tmpfiles)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := o.run(ctx, "systemd-tmpfiles", "--create", TmpfilesAt); err != nil {
 		return err
 	}
 

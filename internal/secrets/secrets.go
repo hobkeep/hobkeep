@@ -26,10 +26,16 @@ import (
 
 // Names of the stack's secrets.
 const (
-	EdgeAdminToken = "edge-admin-token"     // engine -> edge admin host
-	UpstreamKey    = "upstream-api-key"     // edge -> runtime; never leaves the edge and the runtime
-	WebUISecretKey = "webui-secret-key"     // Open WebUI session signing
-	WebUIAdminPass = "webui-admin-password" // first admin login, printed once
+	EdgeAdminToken = "edge-admin-token" // engine -> edge admin host
+	UpstreamKey    = "upstream-api-key" // edge -> runtime; never leaves the edge and the runtime
+	// EdgeMetricsToken lets Prometheus read the edge's metrics and nothing
+	// else. The two Grafana secrets are its first admin login and its
+	// key for encrypting settings.
+	EdgeMetricsToken = "edge-metrics-token"
+	GrafanaAdminPass = "grafana-admin-password"
+	GrafanaSecretKey = "grafana-secret-key"
+	WebUISecretKey   = "webui-secret-key"     // Open WebUI session signing
+	WebUIAdminPass   = "webui-admin-password" // first admin login, printed once
 	// WebUIAPIKey holds Open WebUI's per-app API key (a full hobkeep_
 	// token, whose hash is in the edge key store). It is written by
 	// `hobkeep up`, not generated here.
@@ -38,6 +44,9 @@ const (
 
 // Stack lists the secrets `hobkeep up` needs.
 var Stack = []string{EdgeAdminToken, UpstreamKey, WebUISecretKey, WebUIAdminPass}
+
+// Dashboards lists the secrets of the optional dashboards.
+var Dashboards = []string{EdgeMetricsToken, GrafanaAdminPass, GrafanaSecretKey}
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 

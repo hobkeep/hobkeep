@@ -57,13 +57,13 @@ func (u *upstream) got() (*http.Request, []byte, int) {
 }
 
 type fixture struct {
-	t                *testing.T
-	srv              *Server
-	store            *apikey.Store
-	chat, api, admin *upstream
-	master, adminTok string
-	logs             *syncBuffer
-	url              string // base URL of a running edge, when started
+	t                      *testing.T
+	srv                    *Server
+	store                  *apikey.Store
+	chat, api, admin, dash *upstream
+	master, adminTok       string
+	logs                   *syncBuffer
+	url                    string // base URL of a running edge, when started
 }
 
 type syncBuffer struct {
@@ -108,12 +108,14 @@ func newFixture(t *testing.T) *fixture {
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	})
 	f.admin = newUpstream(t, nil)
+	f.dash = newUpstream(t, nil)
 	keys := filepath.Join(dir, "edge", "keys.json")
 	f.store = apikey.NewStore(keys)
 	cfg := &Config{
 		ChatUpstream:     f.chat.URL,
 		APIUpstream:      f.api.URL,
 		AdminUpstream:    f.admin.URL,
+		DashUpstream:     f.dash.URL,
 		KeysFile:         keys,
 		MasterKeyFile:    write("master", f.master),
 		AdminTokenFile:   write("admin", f.adminTok),
@@ -679,5 +681,24 @@ func TestRetryDial(t *testing.T) {
 	defer cancel()
 	if _, err := retryDial(down, time.Minute)(ctx, "tcp", "x:1"); !errors.Is(err, refused) {
 		t.Errorf("client gone: %v", err)
+	}
+}
+
+func TestDashboardsHost(t *testing.T) {
+	f := newFixture(t)
+	host := "dash." + DefaultDomain
+	if w := f.do(req{host: host, path: "/login"}); w.Code != http.StatusOK {
+		t.Errorf("page: %d", w.Code)
+	}
+	own := map[string]string{"Origin": "http://" + host}
+	if w := f.do(req{method: http.MethodPost, host: host, path: "/login", body: "{}", hdr: own}); w.Code != http.StatusOK {
+		t.Errorf("own origin: %d", w.Code)
+	}
+	for name, hdr := range map[string]map[string]string{
+		"no origin": nil, "the chat app's origin": {"Origin": "http://chat." + DefaultDomain}, "another site": {"Origin": "http://evil.example"},
+	} {
+		if w := f.do(req{method: http.MethodPost, host: host, path: "/login", body: "{}", hdr: hdr}); w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d", name, w.Code)
+		}
 	}
 }

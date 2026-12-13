@@ -34,7 +34,7 @@ type Server struct {
 	scrape string            // may only read /metrics
 	hosts  map[string]string // host name -> sub
 
-	chatProxy, apiProxy, adminProxy *httputil.ReverseProxy
+	chatProxy, apiProxy, adminProxy, dashProxy *httputil.ReverseProxy
 
 	// Now is the clock; tests replace it.
 	Now func() time.Time
@@ -48,6 +48,12 @@ func New(cfg *Config, log *slog.Logger) (*Server, error) {
 	if cfg.ChatUpstream != "" {
 		s.hosts[SubChat+"."+cfg.Domain] = SubChat
 		if s.chatProxy, err = s.proxy(cfg.ChatUpstream, tr, true); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.DashUpstream != "" {
+		s.hosts[SubDash+"."+cfg.Domain] = SubDash
+		if s.dashProxy, err = s.proxy(cfg.DashUpstream, tr, true); err != nil {
 			return nil, err
 		}
 	}
@@ -230,6 +236,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.chatProxy.ServeHTTP(rec, r)
+	case SubDash:
+		s.dashProxy.ServeHTTP(rec, r)
 	case SubAPI:
 		s.serveAPI(rec, r, in)
 	case SubAdmin:
@@ -287,11 +295,11 @@ func (s *Server) checkOrigin(r *http.Request, sub string) string {
 		if err != nil || u.Scheme != "http" || !strings.EqualFold(u.Host, r.Host) || u.Path != "" {
 			return "bad_origin"
 		}
-	} else if sub == SubChat && (!safe || upgrade) {
+	} else if browserApp(sub) && (!safe || upgrade) {
 		return "missing_origin"
 	}
 	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		nav := sub == SubChat && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		nav := browserApp(sub) && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
 			r.Header.Get("Sec-Fetch-Mode") == "navigate" && !upgrade
 		if !nav {
 			return "cross_site"
@@ -299,6 +307,9 @@ func (s *Server) checkOrigin(r *http.Request, sub string) string {
 	}
 	return ""
 }
+
+// browserApp reports whether a host serves web pages with a login cookie.
+func browserApp(sub string) bool { return sub == SubChat || sub == SubDash }
 
 func isUpgrade(r *http.Request) bool {
 	for _, v := range r.Header.Values("Connection") {

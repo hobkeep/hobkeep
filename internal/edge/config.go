@@ -30,6 +30,7 @@ const (
 	SubChat  = "chat"
 	SubAPI   = "api"
 	SubAdmin = "admin"
+	SubDash  = "dash"
 )
 
 // DefaultDomain is the parent of every edge host. Browsers resolve
@@ -51,8 +52,11 @@ type Config struct {
 	// with any other port is refused.
 	PublicPorts []int `json:"public_ports"`
 
-	ChatUpstream  string `json:"chat_upstream"`
-	APIUpstream   string `json:"api_upstream"`
+	ChatUpstream string `json:"chat_upstream"`
+	APIUpstream  string `json:"api_upstream"`
+	// DashUpstream is Grafana, when the dashboards are on. It has its own
+	// login.
+	DashUpstream  string `json:"dash_upstream,omitempty"`
 	AdminUpstream string `json:"admin_upstream"`
 
 	KeysFile       string `json:"keys_file"`
@@ -114,7 +118,7 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("public port %d out of range", p)
 		}
 	}
-	for name, u := range map[string]string{"chat_upstream": c.ChatUpstream, "api_upstream": c.APIUpstream, "admin_upstream": c.AdminUpstream} {
+	for name, u := range map[string]string{"chat_upstream": c.ChatUpstream, "api_upstream": c.APIUpstream, "dash_upstream": c.DashUpstream, "admin_upstream": c.AdminUpstream} {
 		if u == "" {
 			continue
 		}

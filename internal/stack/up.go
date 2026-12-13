@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -42,6 +43,9 @@ type Options struct {
 	Port       int
 	Subnet     netip.Prefix
 	AdminEmail string
+	// Dashboards turns Prometheus and Grafana on or off; nil keeps the
+	// last choice (off at first).
+	Dashboards *bool
 	Docker     Docker
 	// Executable is the linux hobkeep binary baked into the runtime image
 	// (normally os.Executable()).
@@ -55,12 +59,16 @@ type Options struct {
 
 // UpResult reports what Up did.
 type UpResult struct {
-	Bootstrapped  bool     `json:"bootstrapped"`
-	AdminEmail    string   `json:"admin_email,omitempty"`
-	AdminPassword string   `json:"admin_password,omitempty"` // set only on the first start; shown once
-	ChatURL       string   `json:"chat_url"`
-	APIURL        string   `json:"api_url"`
-	Models        []string `json:"models"`
+	Bootstrapped  bool   `json:"bootstrapped"`
+	AdminEmail    string `json:"admin_email,omitempty"`
+	AdminPassword string `json:"admin_password,omitempty"` // set only on the first start; shown once
+	ChatURL       string `json:"chat_url"`
+	APIURL        string `json:"api_url"`
+	// DashURL is set while the dashboards are on, DashPassword (the first
+	// one; it can be changed in Grafana) when they were asked for now.
+	DashURL      string   `json:"dash_url,omitempty"`
+	DashPassword string   `json:"dash_password,omitempty"`
+	Models       []string `json:"models"`
 	// GPU is the GPU models run on; empty means the CPU.
 	GPU string `json:"gpu,omitempty"`
 }
@@ -127,6 +135,26 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	if _, err := st.Ensure(m, secrets.Stack...); err != nil {
 		return nil, err
 	}
+	set, err := loadSettings(l)
+	if err != nil {
+		return nil, err
+	}
+	if o.Dashboards != nil && *o.Dashboards != set.Dashboards {
+		set.Dashboards = *o.Dashboards
+		if err := set.save(l); err != nil {
+			return nil, err
+		}
+	}
+	if set.Dashboards {
+		for _, dir := range []string{prometheusDir(l), grafanaDir(l)} {
+			if err := ensureDir(m, dir); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := st.Ensure(m, secrets.Dashboards...); err != nil {
+			return nil, err
+		}
+	}
 	webuiKey, err := ensureWebUIKey(m, l, st)
 	if err != nil {
 		return nil, err
@@ -169,10 +197,18 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 		ChatURL:    fmt.Sprintf("http://%s.%s:%d", edge.SubChat, edge.DefaultDomain, o.Port),
 		APIURL:     fmt.Sprintf("http://%s.%s:%d/v1", edge.SubAPI, edge.DefaultDomain, o.Port),
 	}
+	if set.Dashboards {
+		res.DashURL = fmt.Sprintf("http://%s.%s:%d", edge.SubDash, edge.DefaultDomain, o.Port)
+		if o.Dashboards != nil {
+			if res.DashPassword, err = st.Read(secrets.GrafanaAdminPass); err != nil {
+				return nil, err
+			}
+		}
+	}
 	for _, mo := range models {
 		res.Models = append(res.Models, mo.Name)
 	}
-	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, NVIDIA: gpu != "", AdminEmail: o.AdminEmail}
+	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, NVIDIA: gpu != "", Dashboards: set.Dashboards, AdminEmail: o.AdminEmail}
 
 	secretKey, err := st.Read(secrets.WebUISecretKey)
 	if err != nil {
@@ -345,7 +381,9 @@ func apply(ctx context.Context, d Docker, m *manifest.Manifest, l home.Layout, p
 	if err != nil {
 		return err
 	}
-	for name, b := range map[string][]byte{"compose.json": files.Compose, "llama-swap.json": files.Runtime, "dns.json": files.DNS, "edge.json": files.Edge} {
+	write := map[string][]byte{"compose.json": files.Compose, "llama-swap.json": files.Runtime, "dns.json": files.DNS, "edge.json": files.Edge}
+	maps.Copy(write, files.Extra)
+	for name, b := range write {
 		path := filepath.Join(l.Config, name)
 		if !m.Has(manifest.KindFile, path) {
 			if err := m.Record(manifest.KindFile, path, map[string]string{manifest.AttrClass: manifest.ClassData}, func() error { return nil }); err != nil {
@@ -358,15 +396,20 @@ func apply(ctx context.Context, d Docker, m *manifest.Manifest, l home.Layout, p
 	}
 	// Record what Compose will create before it creates it, so an
 	// interrupted start is still fully reversible.
-	var seqs []int
-	for _, obj := range []struct {
+	type object struct {
 		kind manifest.Kind
 		id   string
-	}{
+	}
+	var seqs []int
+	objs := []object{
 		{manifest.KindNetwork, NetCore}, {manifest.KindNetwork, NetIngress},
 		{manifest.KindContainer, ServiceDNS}, {manifest.KindContainer, ServiceRuntime},
 		{manifest.KindContainer, ServiceWebUI}, {manifest.KindContainer, ServiceEdge},
-	} {
+	}
+	if p.Dashboards && !p.Bootstrap {
+		objs = append(objs, object{manifest.KindContainer, ServicePrometheus}, object{manifest.KindContainer, ServiceGrafana})
+	}
+	for _, obj := range objs {
 		if obj.id == ServiceEdge && p.Bootstrap {
 			continue
 		}

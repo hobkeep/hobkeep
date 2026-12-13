@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -52,10 +53,11 @@ func TestGolden(t *testing.T) {
 		name      string
 		bootstrap bool
 		nvidia    bool
-	}{{"steady", false, false}, {"bootstrap", true, false}, {"nvidia", false, true}} {
+		dash      bool
+	}{{"steady", false, false, false}, {"bootstrap", true, false, true}, {"nvidia", false, true, false}, {"dashboards", false, false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := testParams(t)
-			p.Bootstrap = tc.bootstrap
+			p.Bootstrap, p.Dashboards = tc.bootstrap, tc.dash
 			if p.NVIDIA = tc.nvidia; tc.nvidia {
 				p.Models[0].Flags = []string{"--n-gpu-layers", "999", "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"}
 			}
@@ -63,7 +65,9 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for name, got := range map[string][]byte{"compose.json": f.Compose, "llama-swap.json": f.Runtime, "dns.json": f.DNS, "edge.json": f.Edge} {
+			files := map[string][]byte{"compose.json": f.Compose, "llama-swap.json": f.Runtime, "dns.json": f.DNS, "edge.json": f.Edge}
+			maps.Copy(files, f.Extra)
+			for name, got := range files {
 				path := filepath.Join("testdata", "golden", tc.name, name)
 				if *update {
 					_ = os.MkdirAll(filepath.Dir(path), 0o755)

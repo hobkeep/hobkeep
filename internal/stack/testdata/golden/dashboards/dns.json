@@ -1,0 +1,17 @@
+{
+  "listen": ":53",
+  "upstream": "127.0.0.11:53",
+  "allow": [
+    "admin.hobkeep.localhost",
+    "api.hobkeep.localhost",
+    "chat.hobkeep.localhost",
+    "dash.hobkeep.localhost",
+    "hobkeep-dns",
+    "hobkeep-edge",
+    "hobkeep-grafana",
+    "hobkeep-prometheus",
+    "llama-swap",
+    "open-webui"
+  ],
+  "log_dir": "/var/log/hobkeep/egress"
+}

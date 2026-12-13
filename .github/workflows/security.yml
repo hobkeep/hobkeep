@@ -36,6 +36,10 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go tool -modfile=tools/go.mod govulncheck ./...
+      - name: hobkeep-publish with YubiKey support (build tag, cgo)
+        run: |
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
+          CGO_ENABLED=1 go tool -modfile=tools/go.mod govulncheck -tags yubikey ./cmd/hobkeep-publish
       - name: Scan the scanners' own dependencies
         working-directory: tools
         run: >-
@@ -61,6 +65,10 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go tool -modfile=tools/go.mod gosec -quiet ./...
+      - name: hobkeep-publish with YubiKey support (build tag, cgo)
+        run: |
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
+          CGO_ENABLED=1 go tool -modfile=tools/go.mod gosec -quiet -tags yubikey ./cmd/hobkeep-publish
 
   gitleaks:
     runs-on: ubuntu-latest

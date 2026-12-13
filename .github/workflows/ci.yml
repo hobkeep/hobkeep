@@ -72,6 +72,15 @@ jobs:
       - name: Build
         run: go build -trimpath -o ${{ runner.temp }}/hobkeep ./cmd/hobkeep
 
+      # hobkeep-publish's YubiKey support (docs/catalog-keys.md) needs cgo
+      # and PC/SC, so it sits behind a build tag; check that build too.
+      - name: Vet and build hobkeep-publish with YubiKey support
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends libpcsclite-dev
+          CGO_ENABLED=1 go vet -tags yubikey ./cmd/hobkeep-publish
+          CGO_ENABLED=1 go build -tags yubikey -trimpath -o "$RUNNER_TEMP/hobkeep-publish-yubikey" ./cmd/hobkeep-publish
+
   fuzz:
     name: fuzz parsers
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')

@@ -2,14 +2,13 @@
 // repository that internal/bundle reads (metadata/ and targets/, with
 // consistent snapshots, so every file a client fetches is immutable).
 //
-// Keys are Ed25519, in PKCS#8 PEM files. The root keys stay offline; the
-// targets, snapshot and timestamp keys are CI secrets. Nothing here talks
-// to the network.
+// Keys are Ed25519 or ECDSA P-256 (signer.go), held in PKCS#8 PEM files
+// or on a YubiKey: anything that is a crypto.Signer. docs/catalog-keys.md
+// says where each role's key lives. Nothing here talks to the network.
 package tufrepo
 
 import (
 	"crypto"
-	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sigstore/sigstore/pkg/signature"
@@ -41,10 +41,10 @@ type signable interface {
 	ToBytes(bool) ([]byte, error)
 }
 
-func sign(m signable, keys ...ed25519.PrivateKey) error {
+func sign(m signable, keys ...crypto.Signer) error {
 	m.ClearSignatures()
 	for _, k := range keys {
-		s, err := signature.LoadSigner(k, crypto.Hash(0))
+		s, err := newSigner(k)
 		if err != nil {
 			return err
 		}
@@ -66,43 +66,133 @@ func write(path string, m signable) error {
 	return os.WriteFile(path, b, 0o644) // #nosec G306 -- public metadata
 }
 
-// RootKeys are the keys a new root names: Root holds the root keys (all
-// required: the threshold is len(Root)); the rest are public keys.
+// RootKeys are the keys a new root names.
+//
+// Root lists every root key's public key, including keys that do not sign
+// this time (a paper backup). Threshold is how many of them must sign a
+// root; 0 means all of them. Signers sign this root: at least Threshold
+// of them, each one of Root. Targets, Snapshot and Timestamp are public
+// keys. No key may serve two roles.
 type RootKeys struct {
-	Root      []ed25519.PrivateKey
-	Targets   ed25519.PublicKey
-	Snapshot  ed25519.PublicKey
-	Timestamp ed25519.PublicKey
+	Root      []crypto.PublicKey
+	Threshold int
+	Signers   []crypto.Signer
+
+	Targets   crypto.PublicKey
+	Snapshot  crypto.PublicKey
+	Timestamp crypto.PublicKey
 }
 
-// InitRoot writes metadata/1.root.json under dir, signed by every root key.
-func InitRoot(dir string, k RootKeys, now time.Time) error {
+// threshold returns the effective root threshold.
+func (k RootKeys) threshold() int {
+	if k.Threshold == 0 {
+		return len(k.Root)
+	}
+	return k.Threshold
+}
+
+// Check refuses a key set that would make a weak or unusable root: no
+// root key, a threshold out of range, a key used twice (as two root keys
+// or in two roles), a signer that is not a root key, too few signers, or
+// a key of a type the repository does not accept.
+func (k RootKeys) Check() error {
+	seen, err := k.checkKeys()
+	if err != nil {
+		return err
+	}
+	signed := map[string]bool{}
+	for _, s := range k.Signers {
+		if s == nil {
+			return errors.New("missing signer")
+		}
+		id, err := KeyID(s.Public())
+		if err != nil {
+			return err
+		}
+		if !strings.HasPrefix(seen[id], "root key ") {
+			return fmt.Errorf("signing key %s is not one of the root keys", id)
+		}
+		if signed[id] {
+			return fmt.Errorf("signing key %s given twice", id)
+		}
+		signed[id] = true
+	}
+	if t := k.threshold(); len(signed) < t {
+		return fmt.Errorf("%d root key(s) sign, the threshold is %d", len(signed), t)
+	}
+	return nil
+}
+
+// checkKeys checks everything but the signers, and returns what each key
+// ID is used for.
+func (k RootKeys) checkKeys() (map[string]string, error) {
 	if len(k.Root) == 0 {
-		return errors.New("at least one root key is needed")
+		return nil, errors.New("at least one root key is needed")
+	}
+	t := k.threshold()
+	if t < 1 || t > len(k.Root) {
+		return nil, fmt.Errorf("root threshold %d with %d root keys", t, len(k.Root))
+	}
+	seen := map[string]string{}
+	use := func(pub crypto.PublicKey, what string) error {
+		id, err := KeyID(pub)
+		if err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		if prev, ok := seen[id]; ok {
+			return fmt.Errorf("%s is the same key as %s: every key has one role", what, prev)
+		}
+		seen[id] = what
+		return nil
+	}
+	for i, pub := range k.Root {
+		if err := use(pub, fmt.Sprintf("root key %d", i+1)); err != nil {
+			return nil, err
+		}
+	}
+	for _, r := range []struct {
+		role string
+		pub  crypto.PublicKey
+	}{{metadata.TARGETS, k.Targets}, {metadata.SNAPSHOT, k.Snapshot}, {metadata.TIMESTAMP, k.Timestamp}} {
+		if err := use(r.pub, r.role); err != nil {
+			return nil, err
+		}
+	}
+	return seen, nil
+}
+
+// InitRoot writes metadata/1.root.json under dir, signed by k.Signers,
+// and checks the result against its own threshold before writing it.
+func InitRoot(dir string, k RootKeys, now time.Time) error {
+	if err := k.Check(); err != nil {
+		return err
 	}
 	if _, err := os.Stat(filepath.Join(dir, "metadata", "1.root.json")); err == nil {
 		return errors.New("this repository already has a root")
 	}
 	root := metadata.Root(now.Add(RootExpiry).UTC().Truncate(time.Second))
 	root.Signed.ConsistentSnapshot = true
-	for _, rk := range k.Root {
-		if err := addKey(root, rk.Public(), metadata.ROOT); err != nil {
+	for _, pub := range k.Root {
+		if err := addKey(root, pub, metadata.ROOT); err != nil {
 			return err
 		}
 	}
-	root.Signed.Roles[metadata.ROOT].Threshold = len(k.Root)
-	for role, pub := range map[string]ed25519.PublicKey{
+	root.Signed.Roles[metadata.ROOT].Threshold = k.threshold()
+	for role, pub := range map[string]crypto.PublicKey{
 		metadata.TARGETS: k.Targets, metadata.SNAPSHOT: k.Snapshot, metadata.TIMESTAMP: k.Timestamp,
 	} {
-		if len(pub) != ed25519.PublicKeySize {
-			return fmt.Errorf("%s: missing public key", role)
-		}
 		if err := addKey(root, pub, role); err != nil {
 			return err
 		}
 	}
-	if err := sign(root, k.Root...); err != nil {
+	if err := sign(root, k.Signers...); err != nil {
 		return err
+	}
+	// The client checks the first root against itself; so do we, so a
+	// signer that produced a bad signature (a hardware fault, a wrong
+	// scheme) is caught here and not by every client.
+	if err := root.VerifyDelegate(metadata.ROOT, root); err != nil {
+		return fmt.Errorf("the new root does not verify: %w", err)
 	}
 	return write(filepath.Join(dir, "metadata", "1.root.json"), root)
 }
@@ -117,7 +207,7 @@ func addKey(root *metadata.Metadata[metadata.RootType], pub crypto.PublicKey, ro
 
 // SigningKeys sign a publish.
 type SigningKeys struct {
-	Targets, Snapshot, Timestamp ed25519.PrivateKey
+	Targets, Snapshot, Timestamp crypto.Signer
 }
 
 var versionedRE = regexp.MustCompile(`^([0-9]+)\.(root|targets|snapshot)\.json$`)
@@ -163,16 +253,17 @@ func checkCatalog(cat []byte) error {
 	return nil
 }
 
-// SignTargets is the offline step: it checks the catalog with the
-// client's own strict parser and returns the next targets metadata
-// (version one above the newest in dir) naming it, signed with the
-// targets key. Nothing is written to dir.
-func SignTargets(dir string, cat []byte, key ed25519.PrivateKey, now time.Time) ([]byte, error) {
+// SignTargets checks the catalog with the client's own strict parser and
+// returns the next targets metadata (version one above the newest in dir)
+// naming it, signed with the targets key, which must be the key the
+// newest root names for targets. Nothing is written to dir.
+func SignTargets(dir string, cat []byte, key crypto.Signer, now time.Time) ([]byte, error) {
 	if err := checkCatalog(cat); err != nil {
 		return nil, err
 	}
-	if rv, err := latest(dir, metadata.ROOT); err != nil || rv == 0 {
-		return nil, fmt.Errorf("no root in %s/metadata; run init-root first", dir)
+	root, err := latestRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("%w; run init-root first", err)
 	}
 	tv, err := latest(dir, metadata.TARGETS)
 	if err != nil {
@@ -187,6 +278,9 @@ func SignTargets(dir string, cat []byte, key ed25519.PrivateKey, now time.Time) 
 	targets.Signed.Targets[bundle.TargetCatalog] = tf
 	if err := sign(targets, key); err != nil {
 		return nil, err
+	}
+	if err := root.VerifyDelegate(metadata.TARGETS, targets); err != nil {
+		return nil, fmt.Errorf("this is not the targets key the root names: %w", err)
 	}
 	return targets.ToBytes(true)
 }
@@ -203,13 +297,13 @@ func latestRoot(dir string) (*metadata.Metadata[metadata.RootType], error) {
 	return metadata.Root().FromBytes(b)
 }
 
-// Release is the online step: it takes targets metadata signed offline
-// and the catalog it names, and publishes them with a new snapshot and
+// Release is the online step: it takes targets metadata signed by the
+// targets key (sign-targets, run apart from this step) and the catalog it names, and publishes them with a new snapshot and
 // timestamp. Before writing anything it checks that the targets are
 // signed by the threshold of targets keys the newest root names, are the
 // next version, have not expired, and name exactly this catalog, and that
 // the catalog passes the client's parser. The targets bytes are written
-// as given, so the offline signature is what clients verify.
+// as given, so the targets key's signature is what clients verify.
 func Release(dir string, signedTargets, cat []byte, k SigningKeys, now time.Time) error {
 	now = now.UTC().Truncate(time.Second)
 	root, err := latestRoot(dir)
@@ -284,7 +378,7 @@ func snapshotAndTimestamp(dir string, targetsVersion int64, k SigningKeys, now t
 	return timestamp(dir, snap.Signed.Version, k.Timestamp, now)
 }
 
-func timestamp(dir string, snapshotVersion int64, key ed25519.PrivateKey, now time.Time) error {
+func timestamp(dir string, snapshotVersion int64, key crypto.Signer, now time.Time) error {
 	old, err := readTimestamp(dir)
 	if err != nil {
 		return err
@@ -303,7 +397,7 @@ func timestamp(dir string, snapshotVersion int64, key ed25519.PrivateKey, now ti
 
 // Refresh re-signs the timestamp with a new expiry, for the scheduled
 // job, so a quiet catalog does not look frozen.
-func Refresh(dir string, key ed25519.PrivateKey, now time.Time) error {
+func Refresh(dir string, key crypto.Signer, now time.Time) error {
 	old, err := readTimestamp(dir)
 	if err != nil {
 		return err

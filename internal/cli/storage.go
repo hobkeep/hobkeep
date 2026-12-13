@@ -245,11 +245,12 @@ func newStorageSetCmd(o *options) *cobra.Command {
 			"Its drive must keep Unix permissions (ext4, APFS, NTFS on Windows; not exFAT\n" +
 			"or FAT32). Models are not moved: the current folder must be empty first.\n" +
 			"The change takes effect at the next hobkeep up. Pass the default folder to\n" +
-			"go back to it.",
+			"go back to it. On Windows, name a folder on a Windows drive\n" +
+			"(E:\\hobkeep-models), or \"default\" for the distro's own disk.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if hostOS == "windows" {
-				return errors.New("on Windows the models are kept in the distro's disk; another folder is not supported yet")
+				return setWindowsModelsDir(cmd, args[0])
 			}
 			path, err := filepath.Abs(args[0])
 			if err != nil {

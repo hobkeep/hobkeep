@@ -48,6 +48,8 @@ hobkeep storage set-models-dir /mnt/ext/hobkeep-models
 - Models are not moved. The current folder must hold no models; remove
   them, set the new folder, and pull again (downloads are verified, so a
   re-download is as trustworthy as the first).
+- On Windows, name a folder on a Windows drive; see
+  [wsl.md](wsl.md#a-models-folder-on-a-windows-drive).
 - The change takes effect at the next `hobkeep up`. Pass the default
   folder (`hobkeep storage` shows it) to go back.
 

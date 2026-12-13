@@ -92,7 +92,8 @@ var winPathRE = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
 // FstabLine mounts one Windows folder (the models folder on, say, an
 // external drive) into the distro with drvfs: noexec, nosuid, nodev,
 // owned by uid:gid with no access for anyone else. Only that folder is
-// mounted, never a whole drive.
+// mounted, never a whole drive. nofail lets the distro start without the
+// drive: systemd would otherwise stop at an emergency prompt.
 func FstabLine(winPath, mountPoint string, uid, gid int) (string, error) {
 	if !winPathRE.MatchString(winPath) {
 		return "", fmt.Errorf("%q is not an absolute Windows path", winPath)
@@ -121,7 +122,7 @@ func FstabLine(winPath, mountPoint string, uid, gid int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	opts := fmt.Sprintf("metadata,uid=%d,gid=%d,umask=077,fmask=077,dmask=077,noexec,nosuid,nodev", uid, gid)
+	opts := fmt.Sprintf("metadata,uid=%d,gid=%d,umask=077,fmask=077,dmask=077,noexec,nosuid,nodev,nofail", uid, gid)
 	return fmt.Sprintf("%s %s drvfs %s 0 0", src, dst, opts), nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/catalog"
 	"github.com/hobkeep/hobkeep/internal/doctor"
 	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/manifest"
 	"github.com/hobkeep/hobkeep/internal/storage"
 	"github.com/hobkeep/hobkeep/internal/wsl"
@@ -84,7 +86,7 @@ var windowsVolume = storage.VolumeOf
 // the distro. Inside, the distro sees a virtual disk of 1 TB whatever the
 // drive has left.
 func checkWindowsSpace(out io.Writer, ids []string) error {
-	root, err := home.Default()
+	dir, err := windowsModelsDir()
 	if err != nil {
 		return err
 	}
@@ -98,18 +100,139 @@ func checkWindowsSpace(out io.Writer, ids []string) error {
 			need += uint64(m.Size()) // #nosec G115 -- catalog sizes are validated positive
 		}
 	}
-	v, err := windowsVolume(root)
+	v, err := windowsVolume(dir)
 	if err != nil {
 		return err
 	}
 	e := storage.EstimateFor(v, need)
 	if !e.Fits {
-		return fmt.Errorf("not enough space on the Windows drive holding the hobkeep distro: %s", e.Reason)
+		return fmt.Errorf("not enough space on the Windows drive that holds the models: %s", e.Reason)
+	}
+	if on, err := modelsOnWindowsDrive(); err != nil || on != "" {
+		return err // the distro sees that drive itself and shows the numbers
 	}
 	fmt.Fprintf(out, "Windows drive: %s free now, %s after the download. (The free space shown below is the distro's virtual disk.)\n",
 		storage.Bytes(v.Free), storage.Bytes(e.FreeAfter))
 	return nil
 }
+
+// windowsModelsDir is the Windows folder whose drive fills up as models are
+// downloaded: the chosen one, or the hobkeep folder with the distro's disk.
+func windowsModelsDir() (string, error) {
+	root, err := home.Default()
+	if err != nil {
+		return "", err
+	}
+	return storage.ModelsDir(root)
+}
+
+// modelsOnWindowsDrive is the chosen models folder, or "" when models are
+// in the distro's own disk.
+func modelsOnWindowsDrive() (string, error) {
+	root, err := home.Default()
+	if err != nil {
+		return "", err
+	}
+	c, err := storage.Load(root)
+	return c.ModelsDir, err
+}
+
+// setWindowsModelsDir keeps models in a folder on a Windows drive, or, for
+// "default", in the distro's own disk again. hobkeep.exe creates the folder
+// with its marker, so uninstall knows it; the distro gets one subfolder of
+// it and puts its own marker there.
+func setWindowsModelsDir(cmd *cobra.Command, path string) error {
+	ctx, out := cmd.Context(), cmd.OutOrStdout()
+	ok, err := distroRecorded()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("create hobkeep's WSL distro first: hobkeep wsl install")
+	}
+	root, err := home.Default()
+	if err != nil {
+		return err
+	}
+	old, err := modelsOnWindowsDrive()
+	if err != nil {
+		return err
+	}
+	if path != "default" {
+		if path, err = filepath.Abs(path); err != nil {
+			return err
+		}
+		if path == old {
+			fmt.Fprintf(out, "Models folder: %s (unchanged).\n", old)
+			return nil
+		}
+		// Refuse a bad path before anything stops.
+		if _, err := wsl.FstabLine(drivePath(filepath.Join(path, distroModels)), wsl.ModelsMount, 1, 1); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(cmd.ErrOrStderr(), "Restarting the hobkeep distro; the stack stops. Start it again with hobkeep up.")
+	if err := wsl.KeepRunning(wslSession); err != nil {
+		return err
+	}
+	if err := wsl.Ready(ctx, wslRunner, readyWait); err != nil {
+		return err
+	}
+	inner := func(dir string) error {
+		var msg bytes.Buffer
+		if err := wsl.Hobkeep(ctx, wslSession, nil, &msg, &msg, "storage", "set-models-dir", "--yes", dir); err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(msg.String()))
+		}
+		return nil
+	}
+	// Back to the distro's own disk first. This is also what refuses while
+	// the old folder still holds models.
+	if err := inner(wsl.DefaultModels); err != nil {
+		return err
+	}
+	if old != "" {
+		if _, err := install.SetModelsDir(root, home.At(root).Models); err != nil {
+			return err
+		}
+		if err := wsl.UnmountModels(ctx, wslRunner, wslSession, readyWait); err != nil {
+			return err
+		}
+	}
+	if path == "default" {
+		fmt.Fprintln(out, "Models folder: the distro's own disk.")
+		return nil
+	}
+
+	set := func() error {
+		if _, err := install.SetModelsDir(root, path); err != nil {
+			return err
+		}
+		sub := filepath.Join(path, distroModels)
+		if err := os.Mkdir(sub, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		if err := wsl.MountModels(ctx, wslRunner, wslSession, drivePath(sub), readyWait); err != nil {
+			return err
+		}
+		return inner(wsl.ModelsMount)
+	}
+	if err := set(); err != nil {
+		// Leave a working install: models in the distro's disk.
+		undo := context.WithoutCancel(ctx)
+		_, e1 := install.SetModelsDir(root, home.At(root).Models)
+		e2 := wsl.UnmountModels(undo, wslRunner, wslSession, readyWait)
+		return errors.Join(err, e1, e2)
+	}
+	fmt.Fprintf(out, "Models folder: %s. Start the stack again with hobkeep up.\n", path)
+	return nil
+}
+
+// drivePath is replaced in tests, whose folders have no drive letter.
+var drivePath = func(p string) string { return p }
+
+// distroModels is the subfolder of the Windows models folder that the
+// distro mounts.
+const distroModels = "models"
 
 func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	ctx := cmd.Context()
@@ -120,6 +243,15 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	if !ok {
 		return errors.New("on Windows the stack runs in hobkeep's own WSL distro; create it first with: hobkeep wsl install")
 	}
+	onDrive, err := modelsOnWindowsDrive()
+	if err != nil {
+		return err
+	}
+	if onDrive != "" && name != "down" {
+		if _, err := os.Stat(onDrive); err != nil {
+			return fmt.Errorf("the models folder %s is missing; is its drive connected? (hobkeep storage set-models-dir changes it)", onDrive)
+		}
+	}
 	if name == "models pull" {
 		if err := checkWindowsSpace(cmd.ErrOrStderr(), args); err != nil {
 			return err
@@ -127,11 +259,11 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	}
 	args = osArgs()
 	if name == "models choose" {
-		root, err := home.Default()
+		dir, err := windowsModelsDir()
 		if err != nil {
 			return err
 		}
-		v, err := windowsVolume(root)
+		v, err := windowsVolume(dir)
 		if err != nil {
 			return err
 		}
@@ -160,6 +292,15 @@ func runInDistro(cmd *cobra.Command, args []string, name string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if onDrive != "" && name == "up" && !wsl.ModelsMounted(ctx, wslRunner) {
+		// The distro started before the drive was connected.
+		if err := wsl.Restart(ctx, wslRunner, wslSession, readyWait); err != nil {
+			return err
+		}
+	}
+	if onDrive != "" && name == "storage" {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Models are kept in %s on Windows, which the distro sees as %s.\n", onDrive, wsl.ModelsMount)
 	}
 	err = wsl.Hobkeep(ctx, wslSession, cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), args...)
 	if code, ok := wsl.ExitCode(err); ok {

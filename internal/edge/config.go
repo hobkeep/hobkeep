@@ -65,6 +65,9 @@ type Config struct {
 	// MetricsTokenFile holds a token that may read /metrics on the admin
 	// host and nothing else. Optional.
 	MetricsTokenFile string `json:"metrics_token_file,omitempty"`
+	// LoadFile is the engine's sample of how busy the machine is, shown in
+	// /metrics. Optional.
+	LoadFile string `json:"load_file,omitempty"`
 	// PauseFile exists while game mode is on. Optional.
 	PauseFile string `json:"pause_file,omitempty"`
 

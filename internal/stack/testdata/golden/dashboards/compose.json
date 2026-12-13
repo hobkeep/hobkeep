@@ -99,7 +99,7 @@
       "init": true,
       "labels": {
         "io.hobkeep.class": "infra",
-        "io.hobkeep.config-hash": "9083fd7f03e99a51",
+        "io.hobkeep.config-hash": "7d220cf7d049a9d4",
         "io.hobkeep.managed": "true"
       },
       "logging": {
@@ -186,7 +186,7 @@
       "init": true,
       "labels": {
         "io.hobkeep.class": "data",
-        "io.hobkeep.config-hash": "9d4f9322649779b8",
+        "io.hobkeep.config-hash": "95f79769c8886432",
         "io.hobkeep.managed": "true"
       },
       "logging": {

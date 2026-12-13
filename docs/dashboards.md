@@ -15,8 +15,15 @@ in.
 The hobkeep dashboard shows, per model, the speed, the tokens read and
 written, and how long answers take to start and to finish. It also shows API
 requests by key, refused requests by reason, and whether game mode is on.
-GPU, memory and container load, logs and alerts are not there yet. The numbers
-come from [the edge](edge.md#metrics).
+Below that are the load of the GPU (NVIDIA only), processor and memory, the
+GPU's temperature and power, and the free space for models. Logs and alerts
+are not there yet. The numbers come from [the edge](edge.md#metrics).
+
+The engine looks at the machine every 15 seconds, only while the dashboards
+are on, and does not ask the GPU during game mode. On Windows, processor and
+memory are what WSL sees, not all of Windows, and the free space is the
+distro's virtual disk unless the models are on another drive. Without the
+engine service (a development setup) there is no load to show.
 
 ## Security
 
@@ -30,6 +37,9 @@ come from [the edge](edge.md#metrics).
   Gravatar, plugin installs, public dashboards and snapshots are off.
 - **Prometheus cannot control anything.** It holds a token that reads the
   edge's metrics and nothing else.
+- **No container sees the machine.** The engine writes the load to one small
+  file of numbers, and the edge reads it. There is no monitoring agent with
+  access to the host or to Docker.
 - **No prompts or answers** are in the numbers. They do show when you use the
   AI and how much, for up to 30 days or 1 GB. They are in `state/prometheus`
   and are deleted by `hobkeep uninstall`.

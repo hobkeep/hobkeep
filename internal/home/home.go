@@ -139,6 +139,10 @@ func (l Layout) EdgeKeys() string { return filepath.Join(l.EdgeDir(), "keys.json
 // as long as it does.
 func (l Layout) EdgePause() string { return filepath.Join(l.EdgeDir(), "paused.json") }
 
+// EdgeLoad is the engine's latest sample of how busy the machine is, for
+// the edge's metrics.
+func (l Layout) EdgeLoad() string { return filepath.Join(l.EdgeDir(), "load.json") }
+
 // EgressLogs holds the egress event log. hobkeep-dns mounts it read-write;
 // nothing else in the stack mounts it.
 func (l Layout) EgressLogs() string { return filepath.Join(l.Logs, "egress") }

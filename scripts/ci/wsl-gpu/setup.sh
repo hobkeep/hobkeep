@@ -25,6 +25,7 @@ install -m 0644 "$fix/nvidia-smi-query.out" "$fix/nvidia-smi-version.out" "$stor
 cat >"$store/nvidia-smi" <<SH
 #!/bin/sh
 case "\$*" in
+*utilization.gpu*) echo "0, 42, 9000, 16380, 61, 140.50" ;;
 *--query-gpu=*) cat $store/nvidia-smi-query.out ;;
 *) cat $store/nvidia-smi-version.out ;;
 esac

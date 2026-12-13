@@ -182,6 +182,7 @@ func Generate(p Params) (*Files, error) {
 	}
 	if p.Dashboards {
 		ec.DashUpstream = fmt.Sprintf("http://%s:%d", ServiceGrafana, grafanaPort)
+		ec.LoadFile = "/var/lib/hobkeep/edge/load.json"
 		ec.MetricsTokenFile = "/run/secrets/" + secrets.EdgeMetricsToken
 	}
 	if out.Edge, err = marshal(ec); err != nil {

@@ -31,6 +31,7 @@ type Probe struct {
 const (
 	ProbeNvidiaQuery    = "nvidia-smi-query"
 	ProbeNvidiaVersion  = "nvidia-smi-version"
+	ProbeNvidiaLoad     = "nvidia-smi-load"
 	ProbeLsblk          = "lsblk"
 	ProbeDf             = "df"
 	ProbeSysctl         = "sysctl"
@@ -71,6 +72,7 @@ var (
 		Args: []string{"--query-gpu=" + nvidiaQueryFields, "--format=csv,noheader,nounits"},
 	}
 	probeNvidiaVersion = Probe{ID: ProbeNvidiaVersion, Paths: probeNvidiaQuery.Paths, Args: []string{"--version"}}
+	probeNvidiaLoad    = Probe{ID: ProbeNvidiaLoad, Paths: probeNvidiaQuery.Paths, Args: []string{"--query-gpu=index,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw", "--format=csv,noheader,nounits"}}
 	probeLsblk         = Probe{
 		ID:    ProbeLsblk,
 		Paths: []string{"/usr/bin/lsblk", "/bin/lsblk"},

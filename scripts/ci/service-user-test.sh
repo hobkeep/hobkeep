@@ -182,6 +182,15 @@ for _ in $(seq 30); do
   echo "$tokens" | grep -q '"value":\[' && break; sleep 2
 done
 echo "$tokens" | grep -q '"value":\[' || fail "Prometheus has no token counts: $tokens"
+for _ in $(seq 30); do
+  mem=$(grafana -u "admin:$dash" "http://127.0.0.1:$port/api/datasources/proxy/uid/hobkeep/api/v1/query?query=hobkeep_host_memory_available_bytes")
+  echo "$mem" | grep -q '"value":\[' && break; sleep 2
+done
+echo "$mem" | grep -q '"value":\[' || fail "no load in Prometheus: $mem"
+if [ "${HOBKEEP_FAKE_GPU:-}" = 1 ]; then
+  sudo cat /var/lib/hobkeep/data/state/edge/load.json; echo
+  sudo jq -e '.gpus[0].busy_percent == 42 and .gpus[0].celsius == 61' /var/lib/hobkeep/data/state/edge/load.json >/dev/null || fail "the GPU's load is missing"
+fi
 if asvc docker exec hobkeep-grafana curl -sS -m 5 -o /dev/null https://grafana.com/ 2>/dev/null; then fail "Grafana reached the internet"; fi
 hk doctor || fail "doctor fails with the dashboards on"
 hk up --port "$port" --dashboards=false

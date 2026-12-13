@@ -417,6 +417,253 @@
           "legendFormat": "{{host}}: {{reason}}"
         }
       ]
+    },
+    {
+      "id": 11,
+      "title": "Busy",
+      "type": "timeseries",
+      "description": "On Windows this is what WSL sees, not all of Windows. The GPU is not asked during game mode.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_gpu_busy_ratio",
+          "legendFormat": "GPU {{gpu}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_host_cpu_busy_ratio",
+          "legendFormat": "processor"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "GPU memory",
+      "type": "timeseries",
+      "description": "Used by all programs, not only hobkeep.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_gpu_memory_used_bytes",
+          "legendFormat": "GPU {{gpu}} used"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_gpu_memory_total_bytes",
+          "legendFormat": "GPU {{gpu}} size"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "System memory",
+      "type": "timeseries",
+      "description": "On Windows this is what WSL sees, not all of Windows.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_host_memory_total_bytes - hobkeep_host_memory_available_bytes",
+          "legendFormat": "used"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_host_memory_total_bytes",
+          "legendFormat": "size"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "GPU temperature",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_gpu_temperature_celsius",
+          "legendFormat": "GPU {{gpu}}"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "GPU power",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "watt",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_gpu_power_watts",
+          "legendFormat": "GPU {{gpu}}"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Free space for models",
+      "type": "timeseries",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "hobkeep"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 44,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_models_disk_free_bytes",
+          "legendFormat": "free"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "hobkeep"
+          },
+          "expr": "hobkeep_models_disk_total_bytes",
+          "legendFormat": "size"
+        }
+      ]
     }
   ]
 }

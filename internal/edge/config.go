@@ -58,6 +58,9 @@ type Config struct {
 	KeysFile       string `json:"keys_file"`
 	MasterKeyFile  string `json:"master_key_file"`
 	AdminTokenFile string `json:"admin_token_file"`
+	// MetricsTokenFile holds a token that may read /metrics on the admin
+	// host and nothing else. Optional.
+	MetricsTokenFile string `json:"metrics_token_file,omitempty"`
 	// PauseFile exists while game mode is on. Optional.
 	PauseFile string `json:"pause_file,omitempty"`
 

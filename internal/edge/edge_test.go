@@ -111,13 +111,14 @@ func newFixture(t *testing.T) *fixture {
 	keys := filepath.Join(dir, "edge", "keys.json")
 	f.store = apikey.NewStore(keys)
 	cfg := &Config{
-		ChatUpstream:   f.chat.URL,
-		APIUpstream:    f.api.URL,
-		AdminUpstream:  f.admin.URL,
-		KeysFile:       keys,
-		MasterKeyFile:  write("master", f.master),
-		AdminTokenFile: write("admin", f.adminTok),
-		PauseFile:      filepath.Join(dir, "paused.json"),
+		ChatUpstream:     f.chat.URL,
+		APIUpstream:      f.api.URL,
+		AdminUpstream:    f.admin.URL,
+		KeysFile:         keys,
+		MasterKeyFile:    write("master", f.master),
+		AdminTokenFile:   write("admin", f.adminTok),
+		MetricsTokenFile: write("scrape", strings.Repeat("s", 40)),
+		PauseFile:        filepath.Join(dir, "paused.json"),
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)

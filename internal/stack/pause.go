@@ -45,8 +45,8 @@ func Paused(root string) (*Pause, error) {
 }
 
 // StartPause turns game mode on. It stops the model runtime rather than
-// unloading its models: an unloaded model comes back with the next request,
-// and Open WebUI reaches the runtime without passing the edge. Docker does
+// unloading its models: an unloaded model comes back with the next request
+// that gets through, and a stopped runtime cannot answer any. Docker does
 // not restart a container that was stopped this way, even after a reboot.
 func StartPause(ctx context.Context, d Docker, root, reason string, auto bool) (*Pause, error) {
 	l := home.At(root)

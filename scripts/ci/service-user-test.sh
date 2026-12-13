@@ -126,6 +126,8 @@ out=$(curl -sS -m 300 -H "Host: api.hobkeep.localhost:$port" -H "Authorization: 
 echo "$out" | grep -q '"choices"' || fail "chat completion: $out"
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: api.hobkeep.localhost:$port" "http://127.0.0.1:$port/v1/models")
 [ "$code" = 401 ] || fail "no key: $code"
+asvc curl -sS -H "Host: admin.hobkeep.localhost:$port" -H "Authorization: Bearer $(sudo cat /var/lib/hobkeep/data/secrets/edge-admin-token)" "http://127.0.0.1:$port/metrics" | tee /tmp/hobkeep-metrics | grep '^hobkeep_model_' | grep -v _bucket
+awk '$1 ~ /^hobkeep_model_output_tokens_total/ && $2 > 0 {ok=1} END {exit !ok}' /tmp/hobkeep-metrics || fail "the answer's tokens were not counted"
 hk status
 n=$(hk status --json | grep -c '"state": "running"')
 [ "$n" = 4 ] || fail "$n services running, want 4"

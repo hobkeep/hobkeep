@@ -60,6 +60,10 @@ func New(cfg *Config, log *slog.Logger) (*Server, error) {
 		}
 		runtimeTr = newTransport()
 		runtimeTr.DialContext = retryDial(s.link.Dial, dialPatience)
+		// Each request takes a fresh connection, which the link checks before
+		// anything is sent. A kept one may have died with the runtime's side,
+		// and a request that was sent on it cannot be repeated.
+		runtimeTr.DisableKeepAlives = true
 	}
 	if cfg.ChatUpstream != "" {
 		s.hosts[SubChat+"."+cfg.Domain] = SubChat

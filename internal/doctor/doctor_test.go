@@ -291,15 +291,18 @@ func TestRunWithDocker(t *testing.T) {
 	if rep.Failed() {
 		t.Error("failed")
 	}
-	// The probe ran on the core network with the stack's baseline.
-	var probe []string
+	// The probe ran on both networks with the stack's baseline.
+	var probes []string
 	for _, a := range fd.ran {
 		if a[0] == "run" {
-			probe = a
+			probes = append(probes, strings.Join(a, " "))
 		}
 	}
-	joined := strings.Join(probe, " ")
-	for _, want := range []string{"--network hobkeep_core", "--dns 10.213.0.53", "--cap-drop ALL", "--read-only", "no-new-privileges:true", "hobkeep-runtime:0123456789ab doctor probe-egress"} {
+	if len(probes) != 2 || !strings.Contains(probes[0], "--network hobkeep_core") || !strings.Contains(probes[1], "--network hobkeep_ingress") {
+		t.Fatalf("probes: %q", probes)
+	}
+	joined := probes[1]
+	for _, want := range []string{"--dns 10.213.0.53", "--cap-drop ALL", "--read-only", "no-new-privileges:true", "hobkeep-runtime:0123456789ab doctor probe-egress"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("probe args lack %q: %s", want, joined)
 		}

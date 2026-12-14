@@ -177,7 +177,8 @@ func (s *Server) handleUp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "another up or down is in progress"})
 		return
 	}
-	defer s.stack.busy.Unlock()
+	release := sync.OnceFunc(s.stack.busy.Unlock)
+	defer release()
 
 	root, err := s.stack.home()
 	if err != nil {
@@ -215,6 +216,7 @@ func (s *Server) handleUp(w http.ResponseWriter, r *http.Request) {
 		Docker: d, Executable: exe, Out: ev,
 	})
 	ev.flushPartial()
+	release() // first, so that the client's next request is not refused
 	if err != nil {
 		ev.send(api.StackEvent{Error: err.Error()})
 		return
@@ -465,7 +467,8 @@ func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "another download or a verify is in progress"})
 		return
 	}
-	defer s.stack.pulling.Unlock()
+	release := sync.OnceFunc(s.stack.pulling.Unlock)
+	defer release()
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 	h := w.Header()
@@ -480,6 +483,7 @@ func (s *Server) handleModelsPull(w http.ResponseWriter, r *http.Request) {
 		AcceptLicence: req.AcceptLicence,
 		Progress:      func(l string) { _, _ = ev.Write([]byte(l + "\n")) },
 	})
+	release() // first, so that the client's next request is not refused
 	if err != nil {
 		ev.send(api.ModelsEvent{Error: err.Error()})
 		return
@@ -499,7 +503,8 @@ func (s *Server) handleModelsVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, api.ErrorResponse{Error: "a download or another verify is in progress"})
 		return
 	}
-	defer s.stack.pulling.Unlock()
+	release := sync.OnceFunc(s.stack.pulling.Unlock)
+	defer release()
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{})
 	h := w.Header()
@@ -509,6 +514,7 @@ func (s *Server) handleModelsVerify(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	ev := &eventWriter{w: w, rc: rc, line: func(l string) any { return api.ModelsEvent{Progress: l} }}
 	files, err := models.Verify(r.Context(), root, func(l string) { _, _ = ev.Write([]byte(l + "\n")) })
+	release() // first, so that the client's next request is not refused
 	if err != nil {
 		ev.send(api.ModelsEvent{Error: err.Error()})
 		return

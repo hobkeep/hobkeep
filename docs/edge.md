@@ -135,3 +135,9 @@ and the token is never sent. A program that takes the edge's port while the
 edge is down gets no token, no prompts and no connection to the models. The
 native process connects the edge to one fixed address on 127.0.0.1, whatever
 the edge asks for.
+
+With `require_offline` set, the edge also reads its container's routing table
+before every request. If any route leads off the container's own networks, or
+the table can't be read, it answers 503 and logs the route. Docker puts the
+default route back whenever a container restarts, so checking once at the
+start is not enough. Nothing turns this on yet either.

@@ -95,3 +95,11 @@ func TestCatalogModelNeedsTheHash(t *testing.T) {
 		t.Fatal("matched a file with no install record")
 	}
 }
+
+func TestRefuseDockerDesktop(t *testing.T) {
+	for in, refused := range map[string]bool{`"Docker Desktop"`: true, `"Debian GNU/Linux 13 (trixie)"`: false} {
+		if err := refuseDockerDesktop(context.Background(), infoDocker{devices: in + "\n"}); (err != nil) != refused {
+			t.Errorf("%s: %v", in, err)
+		}
+	}
+}

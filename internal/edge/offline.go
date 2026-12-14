@@ -69,9 +69,9 @@ func checkRoute(iface, dst, mask, flags string, v6 bool) error {
 	if fl&rtfReject != 0 {
 		return nil
 	}
-	prefix := int(m)
+	prefix := m
 	if !v6 {
-		prefix = bits.OnesCount64(m)
+		prefix = uint64(bits.OnesCount64(m)) // #nosec G115 -- 0 to 64
 	}
 	if fl&rtfGateway != 0 || prefix < 8 {
 		return fmt.Errorf("route to %s/%s through %s", dst, mask, iface)

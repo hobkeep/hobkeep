@@ -69,6 +69,9 @@ type Config struct {
 	// edge then dials nothing for the API and admin hosts: the runtime's
 	// side connects to the admin host (see internal/link). Optional.
 	LinkTokenFile string `json:"link_token_file,omitempty"`
+	// RequireOffline makes the edge refuse every request while its
+	// container has a route off its own networks. Linux only.
+	RequireOffline bool `json:"require_offline,omitempty"`
 	// LoadFile is the engine's sample of how busy the machine is, shown in
 	// /metrics. Optional.
 	LoadFile string `json:"load_file,omitempty"`

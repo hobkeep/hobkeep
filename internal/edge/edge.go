@@ -40,13 +40,15 @@ type Server struct {
 
 	chatProxy, apiProxy, adminProxy, dashProxy *httputil.ReverseProxy
 
+	procNet string // /proc/net; tests replace it
+
 	// Now is the clock; tests replace it.
 	Now func() time.Time
 }
 
 // New builds a server from a validated config. Secrets are read once here.
 func New(cfg *Config, log *slog.Logger) (*Server, error) {
-	s := &Server{cfg: cfg, log: log, lim: newLimiter(), met: newMetrics(), Now: time.Now, hosts: map[string]string{}}
+	s := &Server{cfg: cfg, log: log, lim: newLimiter(), met: newMetrics(), Now: time.Now, hosts: map[string]string{}, procNet: "/proc/net"}
 	tr := newTransport()
 	var err error
 	runtimeTr := tr
@@ -230,6 +232,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in.host = sub
+	if s.cfg.RequireOffline {
+		// Read every time: a container restart brings the route back.
+		if err := checkOffline(s.procNet); err != nil {
+			s.log.Error("refusing requests: the container is not offline", "err", err)
+			s.deny(rec, in, http.StatusServiceUnavailable, "not_offline", "hobkeep-edge has a way to the internet and refuses to work until it is closed")
+			return
+		}
+	}
 	if r.Method == http.MethodConnect || r.Method == http.MethodTrace {
 		s.deny(rec, in, http.StatusMethodNotAllowed, "bad_method", "method not allowed")
 		return

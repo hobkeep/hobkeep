@@ -1,0 +1,47 @@
+{
+  "groups": [
+    {
+      "interval": "15s",
+      "name": "hobkeep",
+      "rules": [
+        {
+          "alert": "hobkeep-edge does not answer",
+          "expr": "up{job=\"hobkeep-edge\"} == 0",
+          "for": "2m"
+        },
+        {
+          "alert": "The hobkeep engine stopped measuring the machine",
+          "expr": "count(count_over_time(hobkeep_host_memory_total_bytes[1d])) unless on() hobkeep_host_memory_total_bytes",
+          "for": "5m"
+        },
+        {
+          "alert": "The models cannot be reached",
+          "expr": "sum(hobkeep_edge_rejected_total{reason=~\"upstream_error\"} - (last_over_time(hobkeep_edge_rejected_total{reason=~\"upstream_error\"}[1d] offset 15m) \u003c= hobkeep_edge_rejected_total{reason=~\"upstream_error\"} or hobkeep_edge_rejected_total{reason=~\"upstream_error\"} * 0)) \u003e 5"
+        },
+        {
+          "alert": "Less than 10% free space for models",
+          "expr": "hobkeep_models_disk_free_bytes / hobkeep_models_disk_total_bytes \u003c 0.1",
+          "for": "5m"
+        },
+        {
+          "alert": "Memory is nearly full",
+          "expr": "hobkeep_host_memory_available_bytes / hobkeep_host_memory_total_bytes \u003c 0.05",
+          "for": "5m"
+        },
+        {
+          "alert": "The GPU is at 90 °C or more",
+          "expr": "hobkeep_gpu_temperature_celsius \u003e= 90",
+          "for": "5m"
+        },
+        {
+          "alert": "Many requests without a valid API key",
+          "expr": "sum(hobkeep_edge_rejected_total{reason=~\"key_invalid|key_missing_or_malformed|key_revoked|key_expired\"} - (last_over_time(hobkeep_edge_rejected_total{reason=~\"key_invalid|key_missing_or_malformed|key_revoked|key_expired\"}[1d] offset 15m) \u003c= hobkeep_edge_rejected_total{reason=~\"key_invalid|key_missing_or_malformed|key_revoked|key_expired\"} or hobkeep_edge_rejected_total{reason=~\"key_invalid|key_missing_or_malformed|key_revoked|key_expired\"} * 0)) \u003e 20"
+        },
+        {
+          "alert": "Another website tried to use hobkeep",
+          "expr": "sum(hobkeep_edge_rejected_total{reason=~\"bad_origin|cross_site\"} - (last_over_time(hobkeep_edge_rejected_total{reason=~\"bad_origin|cross_site\"}[1d] offset 15m) \u003c= hobkeep_edge_rejected_total{reason=~\"bad_origin|cross_site\"} or hobkeep_edge_rejected_total{reason=~\"bad_origin|cross_site\"} * 0)) \u003e 0"
+        }
+      ]
+    }
+  ]
+}

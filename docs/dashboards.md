@@ -16,14 +16,33 @@ The hobkeep dashboard shows, per model, the speed, the tokens read and
 written, and how long answers take to start and to finish. It also shows API
 requests by key, refused requests by reason, and whether game mode is on.
 Below that are the load of the GPU (NVIDIA only), processor and memory, the
-GPU's temperature and power, and the free space for models. Logs and alerts
-are not there yet. The numbers come from [the edge](edge.md#metrics).
+GPU's temperature and power, and the free space for models. Logs are not
+there yet. The numbers come from [the edge](edge.md#metrics).
 
 The engine looks at the machine every 15 seconds, only while the dashboards
 are on, and does not ask the GPU during game mode. On Windows, processor and
 memory are what WSL sees, not all of Windows, and the free space is the
 distro's virtual disk unless the models are on another drive. Without the
 engine service (a development setup) there is no load to show.
+
+## Alerts
+
+The top of the dashboard, **Needs attention**, names problems as they happen:
+
+| Alert | When |
+|---|---|
+| hobkeep-edge does not answer | For 2 minutes |
+| The hobkeep engine stopped measuring the machine | For 5 minutes, if it measured it in the last day |
+| The models cannot be reached | More than 5 failed requests in 15 minutes |
+| Less than 10% free space for models | For 5 minutes |
+| Memory is nearly full | Less than 5% available for 5 minutes |
+| The GPU is at 90 °C or more | For 5 minutes |
+| Many requests without a valid API key | More than 20 in 15 minutes: a guess, or an app set up with an old key or none |
+| Another website tried to use hobkeep | One refused request in 15 minutes. It was blocked; a page open in your browser sent it |
+
+Alerts are shown, not sent: hobkeep has no internet access to send email or
+push messages with. You see them only while you look at the dashboard, and
+nothing is checked while the dashboards are off.
 
 ## Security
 

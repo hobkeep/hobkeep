@@ -1,0 +1,244 @@
+{
+  "rule_files": [
+    "/rules/alerts.json"
+  ],
+  "evaluation_interval": "15s",
+  "tests": [
+    {
+      "name": "new series jumps",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "hobkeep_edge_rejected_total{host=\"api\",reason=\"key_invalid\"}",
+          "values": "_x40 30x200"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "9m",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "10m30s",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": [
+            {
+              "exp_labels": {}
+            }
+          ]
+        },
+        {
+          "eval_time": "20m",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": [
+            {
+              "exp_labels": {}
+            }
+          ]
+        },
+        {
+          "eval_time": "27m",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "few wrong keys",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "hobkeep_edge_rejected_total{host=\"api\",reason=\"key_invalid\"}",
+          "values": "_x40 20x100"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "12m",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "restart resets",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "hobkeep_edge_rejected_total{host=\"api\",reason=\"key_invalid\"}",
+          "values": "100x100 25x100"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "25m30s",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": [
+            {
+              "exp_labels": {}
+            }
+          ]
+        },
+        {
+          "eval_time": "24m",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "pc slept",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "hobkeep_edge_rejected_total{host=\"api\",reason=\"key_invalid\"}",
+          "values": "30x100 _x400 30x100"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "126m",
+          "alertname": "Many requests without a valid API key",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "one foreign site",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "hobkeep_edge_rejected_total{host=\"api\",reason=\"bad_origin\"}",
+          "values": "_x40 1x200"
+        },
+        {
+          "series": "hobkeep_edge_rejected_total{host=\"api\",reason=\"unknown_host\"}",
+          "values": "5x200"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "9m",
+          "alertname": "Another website tried to use hobkeep",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "11m",
+          "alertname": "Another website tried to use hobkeep",
+          "exp_alerts": [
+            {
+              "exp_labels": {}
+            }
+          ]
+        },
+        {
+          "eval_time": "27m",
+          "alertname": "Another website tried to use hobkeep",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "engine stops",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "hobkeep_host_memory_total_bytes",
+          "values": "100x40 _x80"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "9m",
+          "alertname": "The hobkeep engine stopped measuring the machine",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "21m",
+          "alertname": "The hobkeep engine stopped measuring the machine",
+          "exp_alerts": [
+            {
+              "exp_labels": {}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "engine never there",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "up{job=\"hobkeep-edge\"}",
+          "values": "1x100"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "21m",
+          "alertname": "The hobkeep engine stopped measuring the machine",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "21m",
+          "alertname": "hobkeep-edge does not answer",
+          "exp_alerts": []
+        }
+      ]
+    },
+    {
+      "name": "disk",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "hobkeep_models_disk_free_bytes",
+          "values": "5x100"
+        },
+        {
+          "series": "hobkeep_models_disk_total_bytes",
+          "values": "100x100"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "4m",
+          "alertname": "Less than 10% free space for models",
+          "exp_alerts": []
+        },
+        {
+          "eval_time": "6m",
+          "alertname": "Less than 10% free space for models",
+          "exp_alerts": [
+            {
+              "exp_labels": {}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "edge down",
+      "interval": "15s",
+      "input_series": [
+        {
+          "series": "up{job=\"hobkeep-edge\"}",
+          "values": "0x100"
+        }
+      ],
+      "alert_rule_test": [
+        {
+          "eval_time": "3m",
+          "alertname": "hobkeep-edge does not answer",
+          "exp_alerts": [
+            {
+              "exp_labels": {
+                "job": "hobkeep-edge"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

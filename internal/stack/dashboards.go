@@ -26,13 +26,18 @@ func grafanaDir(l home.Layout) string    { return filepath.Join(l.State, "grafan
 // valid YAML.
 func dashboardFiles() (map[string][]byte, error) {
 	prom, err := marshal(map[string]any{
-		"global": map[string]any{"scrape_interval": "15s", "scrape_timeout": "5s"},
+		"global":     map[string]any{"scrape_interval": "15s", "scrape_timeout": "5s"},
+		"rule_files": []string{"/etc/hobkeep/alerts.json"},
 		"scrape_configs": []any{map[string]any{
 			"job_name":       "hobkeep-edge",
 			"authorization":  map[string]string{"credentials_file": "/run/secrets/edge-metrics-token"}, // #nosec G101 -- a file path, not a credential
 			"static_configs": []any{map[string]any{"targets": []string{fmt.Sprintf("%s.%s:%d", edge.SubAdmin, edge.DefaultDomain, edge.DefaultPort)}}},
 		}},
 	})
+	if err != nil {
+		return nil, err
+	}
+	alerts, err := alertRules()
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +63,7 @@ func dashboardFiles() (map[string][]byte, error) {
 	}
 	return map[string][]byte{
 		"prometheus.json":        prom,
+		"alerts.json":            alerts,
 		"grafana-source.yaml":    source,
 		"grafana-provider.yaml":  provider,
 		"grafana-dashboard.json": grafanaDashboard,
@@ -83,6 +89,7 @@ func addDashboards(p Params, services map[string]any, baseline func(string) map[
 	prom["dns"] = []string{dns}
 	prom["volumes"] = []string{
 		conf("prometheus.json", "/etc/hobkeep/prometheus.json"),
+		conf("alerts.json", "/etc/hobkeep/alerts.json"),
 		sec(secrets.EdgeMetricsToken),
 		prometheusDir(l) + ":/prometheus:rw",
 	}

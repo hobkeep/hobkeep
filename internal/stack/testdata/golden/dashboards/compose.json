@@ -186,7 +186,7 @@
       "init": true,
       "labels": {
         "io.hobkeep.class": "data",
-        "io.hobkeep.config-hash": "95f79769c8886432",
+        "io.hobkeep.config-hash": "8921ea674f72faad",
         "io.hobkeep.managed": "true"
       },
       "logging": {
@@ -241,7 +241,7 @@
       "init": true,
       "labels": {
         "io.hobkeep.class": "metrics",
-        "io.hobkeep.config-hash": "01ebf1bc98b6315e",
+        "io.hobkeep.config-hash": "885e306d21dc98dd",
         "io.hobkeep.managed": "true"
       },
       "logging": {
@@ -267,6 +267,7 @@
       "user": "1000:1000",
       "volumes": [
         "/home/user/.local/share/hobkeep/config/prometheus.json:/etc/hobkeep/prometheus.json:ro",
+        "/home/user/.local/share/hobkeep/config/alerts.json:/etc/hobkeep/alerts.json:ro",
         "/home/user/.local/share/hobkeep/secrets/edge-metrics-token:/run/secrets/edge-metrics-token:ro",
         "/home/user/.local/share/hobkeep/state/prometheus:/prometheus:rw"
       ]

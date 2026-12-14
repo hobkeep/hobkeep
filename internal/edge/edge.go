@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/apikey"
+	"github.com/hobkeep/hobkeep/internal/link"
 	"github.com/hobkeep/hobkeep/internal/load"
 )
 
@@ -35,6 +36,8 @@ type Server struct {
 	scrape string            // may only read /metrics
 	hosts  map[string]string // host name -> sub
 
+	link *link.Pool // nil when the runtime is a container
+
 	chatProxy, apiProxy, adminProxy, dashProxy *httputil.ReverseProxy
 
 	// Now is the clock; tests replace it.
@@ -46,6 +49,18 @@ func New(cfg *Config, log *slog.Logger) (*Server, error) {
 	s := &Server{cfg: cfg, log: log, lim: newLimiter(), met: newMetrics(), Now: time.Now, hosts: map[string]string{}}
 	tr := newTransport()
 	var err error
+	runtimeTr := tr
+	if cfg.LinkTokenFile != "" {
+		token, err := readSecret(cfg.LinkTokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("link token: %w", err)
+		}
+		if s.link, err = link.NewPool(token); err != nil {
+			return nil, err
+		}
+		runtimeTr = newTransport()
+		runtimeTr.DialContext = retryDial(s.link.Dial, dialPatience)
+	}
 	if cfg.ChatUpstream != "" {
 		s.hosts[SubChat+"."+cfg.Domain] = SubChat
 		if s.chatProxy, err = s.proxy(cfg.ChatUpstream, tr, true); err != nil {
@@ -63,7 +78,7 @@ func New(cfg *Config, log *slog.Logger) (*Server, error) {
 		if s.master, err = readSecret(cfg.MasterKeyFile); err != nil {
 			return nil, fmt.Errorf("master key: %w", err)
 		}
-		if s.apiProxy, err = s.proxy(cfg.APIUpstream, tr, false); err != nil {
+		if s.apiProxy, err = s.proxy(cfg.APIUpstream, runtimeTr, false); err != nil {
 			return nil, err
 		}
 		s.apiProxy.ModifyResponse = s.filterModels
@@ -80,7 +95,7 @@ func New(cfg *Config, log *slog.Logger) (*Server, error) {
 			}
 		}
 		if cfg.AdminUpstream != "" {
-			if s.adminProxy, err = s.proxy(cfg.AdminUpstream, tr, false); err != nil {
+			if s.adminProxy, err = s.proxy(cfg.AdminUpstream, runtimeTr, false); err != nil {
 				return nil, err
 			}
 		}
@@ -360,6 +375,15 @@ func stripClientAuth(h http.Header) {
 func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request, in *reqInfo) {
 	if r.URL.RawPath != "" {
 		s.deny(w, in, http.StatusBadRequest, "bad_path", "bad path")
+		return
+	}
+	if s.link != nil && r.URL.Path == link.Path {
+		// The link has its own proof instead of a bearer token.
+		in.key = "link"
+		if err := s.link.Accept(w, r); err != nil {
+			in.reason = "link_refused"
+			s.log.Warn("link refused", "err", err)
+		}
 		return
 	}
 	tok := bearer(r)

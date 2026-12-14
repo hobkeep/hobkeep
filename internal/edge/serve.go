@@ -37,6 +37,9 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	err := srv.Serve(ln)
 	cancel()
 	<-done
+	if s.link != nil {
+		s.link.Close()
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

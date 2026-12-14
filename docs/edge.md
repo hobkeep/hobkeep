@@ -121,3 +121,17 @@ reason, and remote address. It never includes secrets, headers or bodies.
 - `metrics_token_file` names a second token that can read `/metrics` and
   nothing else, so a metrics collector does not need the admin token.
 - The counters start at zero when the edge restarts.
+
+## Models outside Docker
+
+Nothing turns this on yet; it is for macOS, where models run outside Docker to
+use the GPU. With `link_token_file` set, the edge dials nothing for the API and
+admin hosts. A native hobkeep process connects to the admin host's `/link`
+instead and keeps a few idle connections there, and the edge sends model
+requests back through them. So the edge's container needs no way out.
+
+Both sides prove that they know the token with an HMAC over two random values,
+and the token is never sent. A program that takes the edge's port while the
+edge is down gets no token, no prompts and no connection to the models. The
+native process connects the edge to one fixed address on 127.0.0.1, whatever
+the edge asks for.

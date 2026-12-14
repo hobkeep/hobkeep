@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"net/url"
 	"strconv"
 	"time"
@@ -53,6 +55,22 @@ func New(socketPath string) *Client {
 	return &Client{
 		http: &http.Client{Transport: tr, Timeout: 30 * time.Second},
 		long: &http.Client{Transport: tr},
+	}
+}
+
+// Proxy forwards requests to the engine as they are.
+func (c *Client) Proxy() http.Handler {
+	return &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.Out.URL.Scheme, r.Out.URL.Host, r.Out.Host = "http", "hobkeep", ""
+		},
+		Transport: c.long.Transport,
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(api.ErrorResponse{Error: "the hobkeep engine does not answer: " + err.Error()})
+		},
+		ErrorLog: log.New(io.Discard, "", 0), // would print into the terminal
 	}
 }
 

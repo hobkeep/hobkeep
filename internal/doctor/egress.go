@@ -95,11 +95,24 @@ func udpDNS(ctx context.Context, addr string) error {
 // DNS query is recognisable in the egress log.
 const ProbeContainerName = "hobkeep-doctor-probe"
 
-// probeEgress runs the probe in a throwaway container on hobkeep's core
-// network, with hobkeep-dns as its resolver and the same baseline as the
-// stack: hobkeep's own image (already local, so nothing is pulled), no
-// capabilities, read-only, unprivileged user.
+// probeEgress runs the probe on both of hobkeep's networks. Only the edge is
+// on the ingress network, which Docker does not call internal, so what its
+// options promise has to be tried: Docker Desktop ignores them.
 func probeEgress(ctx context.Context, d stack.Docker, cs []Container) Result {
+	var last Result
+	for _, network := range []string{stack.NetCore, stack.NetIngress} {
+		if last = probeNetwork(ctx, d, cs, network); last.Status != Pass {
+			return last
+		}
+	}
+	last.Detail = "every attempt from " + stack.NetCore + " and " + stack.NetIngress + " failed (TCP, direct DNS, resolver)"
+	return last
+}
+
+// probeNetwork runs the probe in a throwaway container on one network, with
+// hobkeep-dns as its resolver and the same baseline as the stack: hobkeep's own image (already local, so nothing is pulled), no
+// capabilities, read-only, unprivileged user.
+func probeNetwork(ctx context.Context, d stack.Docker, cs []Container, network string) Result {
 	const id, title = "egress", "AI containers cannot reach the internet"
 	var image, dnsIP string
 	for _, c := range cs {
@@ -117,7 +130,7 @@ func probeEgress(ctx context.Context, d stack.Docker, cs []Container) Result {
 	_, _ = rand.Read(b)
 	name := ProbeContainerName + "-" + hex.EncodeToString(b)
 	out, err := d.Run(ctx, 2*time.Minute, "run", "--rm", "--name", name,
-		"--network", stack.NetCore, "--dns", dnsIP,
+		"--network", network, "--dns", dnsIP,
 		"--user", "65532:65532", "--cap-drop", "ALL", "--read-only",
 		"--security-opt", "no-new-privileges:true", "--pids-limit", "64", "--memory", "64m",
 		"--label", stack.LabelManaged+"=true",
@@ -125,11 +138,11 @@ func probeEgress(ctx context.Context, d stack.Docker, cs []Container) Result {
 	if err != nil {
 		return result(id, title, Warn, "the probe did not run: "+firstLine(err.Error()), "")
 	}
-	return EvaluateProbe(out)
+	return EvaluateProbe(network, out)
 }
 
 // EvaluateProbe turns the probe's JSON output into a result.
-func EvaluateProbe(out []byte) Result {
+func EvaluateProbe(network string, out []byte) Result {
 	const id, title = "egress", "AI containers cannot reach the internet"
 	var as []ProbeAttempt
 	if err := json.Unmarshal(out, &as); err != nil || len(as) == 0 {
@@ -142,8 +155,8 @@ func EvaluateProbe(out []byte) Result {
 		}
 	}
 	if len(reached) > 0 {
-		return result(id, title, Fail, "reached from "+stack.NetCore+": "+strings.Join(reached, ", "),
-			"stop the stack (hobkeep down) and report this: the core network must have no route out")
+		return result(id, title, Fail, "reached from "+network+": "+strings.Join(reached, ", "),
+			"stop the stack (hobkeep down) and report this: "+network+" must have no way out")
 	}
-	return result(id, title, Pass, fmt.Sprintf("%d attempts from %s all failed (TCP, direct DNS, resolver)", len(as), stack.NetCore), "")
+	return result(id, title, Pass, fmt.Sprintf("%d attempts from %s all failed (TCP, direct DNS, resolver)", len(as), network), "")
 }

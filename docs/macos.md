@@ -1,0 +1,88 @@
+# macOS design (planned for v0.2)
+
+Not built yet. This is how hobkeep will run on a Mac with Apple Silicon, and
+why it differs from Linux.
+
+## Layout
+
+Docker on a Mac has no GPU, so the models run outside it.
+
+| Part | Where |
+|---|---|
+| Open WebUI, hobkeep-edge, hobkeep-dns, dashboards | Docker Desktop |
+| llama-swap and llama-server, on Metal | Natively, in a macOS sandbox |
+| hobkeep engine and the link to the edge | Natively, as your user |
+
+Chat and API requests still all pass through hobkeep-edge, so keys, game mode,
+limits and metrics work as they do on Linux.
+
+## Keeping containers offline
+
+On Linux, hobkeep-edge's network is kept offline with
+`enable_ip_masquerade=false`. Docker Desktop ignores that. Tested on an M4
+with Docker 28.1.1:
+
+| Network | Internet | Programs on the Mac |
+|---|---|---|
+| `internal` (hobkeep_core) | blocked | blocked |
+| no masquerade (hobkeep_ingress) | **open** | **open, even those bound to 127.0.0.1** |
+| no masquerade, default route removed | blocked | blocked |
+
+So on a Mac:
+
+1. After the edge starts, a one-shot helper in the edge's network namespace
+   removes its default route. The helper has `NET_ADMIN`; the edge has no
+   capabilities and cannot put the route back (tested). The published port on
+   127.0.0.1 keeps working (tested).
+2. A container restart brings the route back (tested). The edge therefore
+   refuses every request while it has a default route, and the engine runs the
+   helper again.
+3. `hobkeep doctor` probes the edge's own namespace, not only its settings.
+
+## Reaching the models
+
+If the edge could connect to the Mac, it could connect to everything that
+listens on the Mac. So the connection goes the other way: a native hobkeep
+process opens connections to the edge's published port, proves itself with a
+token, and the edge sends model requests back through them. No container needs
+a way out, and Open WebUI notices no difference.
+
+## The native runtime
+
+Outside a container the runtime would have your account's rights, so:
+
+- **Sandbox:** it runs under `sandbox-exec` with a deny-by-default profile. It
+  may read its own program files and the models folder, use the GPU, and listen
+  on 127.0.0.1. No outgoing connections, no access to your files, no other
+  programs. Apple calls `sandbox-exec` deprecated, but macOS still ships it.
+  hobkeep tests the sandbox before starting the runtime and refuses to start
+  without it.
+- **Key:** it accepts only requests with the generated upstream key, because
+  any program on the Mac can reach a port on 127.0.0.1.
+- **Pinned files:** the same llama-swap (v275) and llama.cpp (b12464) versions
+  as on Linux, from their GitHub releases, checked against SHA-256 hashes in
+  `lock.json` and downloaded through the logged downloader.
+
+There is no separate service user, unlike on Linux. A compromised engine would
+have your account's rights.
+
+## Differences you will notice
+
+- **Port:** AirPlay Receiver uses 7000 on macOS, so another default is needed.
+- **Memory:** the GPU shares memory with everything else, and Docker Desktop
+  reserves a share (8 GB on the 16 GB test Mac). The recommender has to count
+  both.
+- **Game mode** stops the native runtime instead of a container.
+
+## Testing
+
+GitHub's hosted Macs cannot run Docker Desktop. CI can test the sandbox, the
+native runtime on the CPU and the link; the whole stack has to be tested on a
+real Mac before each release.
+
+## Order of work
+
+1. The link, with tests on Linux, where it changes nothing else.
+2. The native runtime: download, sandbox, start, stop.
+3. The edge's route guard and `hobkeep up` on macOS.
+4. Doctor, uninstall and the recommender's memory limits.

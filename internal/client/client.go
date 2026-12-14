@@ -205,6 +205,29 @@ func (c *Client) StackStatus(ctx context.Context) ([]stack.ServiceStatus, error)
 	return out, err
 }
 
+// Logs returns the services' log lines, oldest first.
+func (c *Client) Logs(ctx context.Context, q stack.LogQuery) ([]stack.LogLine, error) {
+	v := url.Values{"service": {q.Service}, "lines": {strconv.Itoa(q.Lines)}}
+	if !q.Since.IsZero() {
+		v.Set("since", q.Since.Format(time.RFC3339Nano))
+	}
+	resp, err := c.send(ctx, c.http, http.MethodGet, api.PathLogs+"?"+v.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out []stack.LogLine
+	for dec := json.NewDecoder(resp.Body); ; {
+		var l stack.LogLine
+		if err := dec.Decode(&l); errors.Is(err, io.EOF) {
+			return out, nil
+		} else if err != nil {
+			return nil, fmt.Errorf("engine: read logs: %w", err)
+		}
+		out = append(out, l)
+	}
+}
+
 // KeysList lists API key records.
 func (c *Client) KeysList(ctx context.Context) ([]apikey.Record, error) {
 	var out []apikey.Record

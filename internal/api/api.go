@@ -41,6 +41,10 @@ const (
 	// allowed events too, since=SECONDS (0 for every event kept, default
 	// 3600), follow=true to keep the stream open for new events.
 	PathEgress = "/" + Version + "/egress"
+	// PathLogs returns the services' log lines, oldest first, as
+	// stack.LogLine objects (NDJSON). Query: service=NAME (default all),
+	// lines=N for each service, since=RFC 3339 time.
+	PathLogs = "/" + Version + "/logs"
 	// PathGame is game mode: GET returns GameStatus. PathGamePause (POST
 	// GamePauseRequest) and PathGameResume (POST) change and return it.
 	PathGame       = "/" + Version + "/game"

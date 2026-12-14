@@ -116,6 +116,7 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+api.PathModelsPull, s.handleModelsPull)
 	mux.HandleFunc("POST "+api.PathModelsVerify, s.handleModelsVerify)
 	mux.HandleFunc("GET "+api.PathEgress, s.handleEgress)
+	mux.HandleFunc("GET "+api.PathLogs, s.handleLogs)
 	mux.HandleFunc("GET "+api.PathDoctor, s.handleDoctor)
 	mux.HandleFunc("GET "+api.PathStorage, s.handleStorage)
 	mux.HandleFunc("POST "+api.PathStorageModelsDir, s.handleStorageModelsDir)

@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,15 +181,15 @@ func TestCheckNetworks(t *testing.T) {
 
 func TestEvaluateProbe(t *testing.T) {
 	blocked, _ := json.Marshal([]ProbeAttempt{{Target: "tcp 1.1.1.1:443", Error: "network unreachable"}, {Target: "resolve example.com", Error: "no such host"}})
-	if r := EvaluateProbe(blocked); r.Status != Pass {
+	if r := EvaluateProbe(stack.NetCore, blocked); r.Status != Pass {
 		t.Errorf("blocked: %+v", r)
 	}
 	leak, _ := json.Marshal([]ProbeAttempt{{Target: "tcp 1.1.1.1:443", Reached: true}, {Target: "resolve example.com"}})
-	if r := EvaluateProbe(leak); r.Status != Fail || !strings.Contains(r.Detail, "1.1.1.1") {
+	if r := EvaluateProbe(stack.NetCore, leak); r.Status != Fail || !strings.Contains(r.Detail, "1.1.1.1") {
 		t.Errorf("leak: %+v", r)
 	}
 	for _, junk := range []string{"", "[]", "not json"} {
-		if r := EvaluateProbe([]byte(junk)); r.Status != Warn {
+		if r := EvaluateProbe(stack.NetCore, []byte(junk)); r.Status != Warn {
 			t.Errorf("%q: %+v", junk, r)
 		}
 	}
@@ -289,15 +291,18 @@ func TestRunWithDocker(t *testing.T) {
 	if rep.Failed() {
 		t.Error("failed")
 	}
-	// The probe ran on the core network with the stack's baseline.
-	var probe []string
+	// The probe ran on both networks with the stack's baseline.
+	var probes []string
 	for _, a := range fd.ran {
 		if a[0] == "run" {
-			probe = a
+			probes = append(probes, strings.Join(a, " "))
 		}
 	}
-	joined := strings.Join(probe, " ")
-	for _, want := range []string{"--network hobkeep_core", "--dns 10.213.0.53", "--cap-drop ALL", "--read-only", "no-new-privileges:true", "hobkeep-runtime:0123456789ab doctor probe-egress"} {
+	if len(probes) != 2 || !strings.Contains(probes[0], "--network hobkeep_core") || !strings.Contains(probes[1], "--network hobkeep_ingress") {
+		t.Fatalf("probes: %q", probes)
+	}
+	joined := probes[1]
+	for _, want := range []string{"--dns 10.213.0.53", "--cap-drop ALL", "--read-only", "no-new-privileges:true", "hobkeep-runtime:0123456789ab doctor probe-egress"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("probe args lack %q: %s", want, joined)
 		}
@@ -397,5 +402,29 @@ func TestCheckSocket(t *testing.T) {
 	_ = os.Chmod(dir, 0o750)
 	if r := CheckSocket(p); r.Status != Pass {
 		t.Errorf("service layout: %+v", r)
+	}
+}
+
+// leakyIngress is a Docker whose ingress network has a way out, like Docker
+// Desktop's.
+type leakyIngress struct{ networks []string }
+
+func (d *leakyIngress) Run(_ context.Context, _ time.Duration, args ...string) ([]byte, error) {
+	n := args[slices.Index(args, "--network")+1]
+	d.networks = append(d.networks, n)
+	return fmt.Appendf(nil, `[{"target":"tcp 1.1.1.1:443","reached":%t}]`, n == stack.NetIngress), nil
+}
+
+func TestProbeCoversTheEdgesNetwork(t *testing.T) {
+	var dns Container
+	dns.Name = "/" + stack.ServiceDNS
+	dns.Config.Image = "hobkeep-runtime:x"
+	if err := json.Unmarshal([]byte(`{"Networks":{"`+stack.NetCore+`":{"IPAddress":"10.213.0.53"}}}`), &dns.NetworkSettings); err != nil {
+		t.Fatal(err)
+	}
+	d := &leakyIngress{}
+	r := probeEgress(context.Background(), d, []Container{dns})
+	if r.Status != Fail || !strings.Contains(r.Detail, stack.NetIngress) || len(d.networks) != 2 {
+		t.Errorf("%+v after %q", r, d.networks)
 	}
 }

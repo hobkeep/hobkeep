@@ -109,6 +109,9 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	if _, err := d.Run(ctx, time.Minute, "compose", "version", "--short"); err != nil {
 		return nil, fmt.Errorf("docker compose plugin not available: %w", err)
 	}
+	if err := refuseDockerDesktop(ctx, d); err != nil {
+		return nil, err
+	}
 	user, rootless, err := containerUser(ctx, d)
 	if err != nil {
 		return nil, err
@@ -268,6 +271,20 @@ func containerUser(ctx context.Context, d Docker) (string, bool, error) {
 		return "", false, errors.New("refusing to run the stack as root with rootful Docker; run hobkeep as your own user")
 	}
 	return fmt.Sprintf("%d:%d", uid, gid), false, nil
+}
+
+// refuseDockerDesktop stops hobkeep on Docker Desktop, whose virtual machine
+// gives every network that is not internal a way to the internet, whatever
+// enable_ip_masquerade says. That would include hobkeep-edge's.
+func refuseDockerDesktop(ctx context.Context, d Docker) error {
+	b, err := d.Run(ctx, time.Minute, "info", "--format", "{{json .OperatingSystem}}")
+	if err != nil {
+		return err
+	}
+	if strings.Contains(string(b), "Docker Desktop") {
+		return errors.New("Docker Desktop cannot keep hobkeep's containers offline; install Docker Engine (https://docs.docker.com/engine/install/) and run hobkeep with that. If both are installed, docker context use default switches to it")
+	}
+	return nil
 }
 
 func ensureDir(m *manifest.Manifest, dir string) error {

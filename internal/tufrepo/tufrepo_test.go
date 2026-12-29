@@ -133,7 +133,7 @@ func TestRefreshKeepsTheCatalogFresh(t *testing.T) {
 	if _, err := check(t, dir, state, later); err == nil || !strings.Contains(err.Error(), "expired") {
 		t.Fatalf("expired timestamp: %v", err)
 	}
-	if err := Refresh(dir, k.timestamp, later.Add(-time.Hour)); err != nil {
+	if err := Refresh(dir, SigningKeys{Timestamp: k.timestamp}, later.Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	st, err := check(t, dir, state, later)
@@ -142,6 +142,48 @@ func TestRefreshKeepsTheCatalogFresh(t *testing.T) {
 	}
 	if st.Stale(later) {
 		t.Fatal("stale after a refresh")
+	}
+}
+
+// The daily job keeps the catalog valid for as long as the targets last,
+// with no release in between.
+func TestRefreshRenewsTheSnapshot(t *testing.T) {
+	k := newKeys(t)
+	dir := initRepo(t, k)
+	state := t.TempDir()
+	if err := Publish(dir, builtinCatalog(t), k.signing(), t0); err != nil {
+		t.Fatal(err)
+	}
+	online := k.signing()
+	online.Targets = nil
+	day := 24 * time.Hour
+	for d := day; d < TargetsExpiry-day; d += day {
+		if err := Refresh(dir, online, t0.Add(d)); err != nil {
+			t.Fatalf("day %d: %v", d/day, err)
+		}
+		if _, err := check(t, dir, state, t0.Add(d+12*time.Hour)); err != nil {
+			t.Fatalf("day %d: %v", d/day, err)
+		}
+	}
+	if v, _ := latest(dir, "targets"); v != 1 {
+		t.Errorf("targets version %d", v)
+	}
+	if v, _ := latest(dir, "snapshot"); v < 5 {
+		t.Errorf("snapshot renewed only to version %d", v)
+	}
+	// Without the key it still refreshes the timestamp, and says why it
+	// did not renew the snapshot.
+	before, _ := latest(dir, "snapshot")
+	ts := SigningKeys{Timestamp: k.timestamp}
+	var err error
+	for d := TargetsExpiry - day; err == nil && d < TargetsExpiry+40*day; d += day {
+		err = Refresh(dir, ts, t0.Add(d))
+	}
+	if err == nil || !strings.Contains(err.Error(), "snapshot key") {
+		t.Errorf("no warning: %v", err)
+	}
+	if after, _ := latest(dir, "snapshot"); after != before {
+		t.Error("renewed the snapshot without its key")
 	}
 }
 

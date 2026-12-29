@@ -236,6 +236,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Read every time: a container restart brings the route back.
 		if err := checkOffline(s.procNet); err != nil {
 			s.log.Error("refusing requests: the container is not offline", "err", err)
+			rec.Header().Set(link.NotOfflineHeader, "1")
 			s.deny(rec, in, http.StatusServiceUnavailable, "not_offline", "hobkeep-edge has a way to the internet and refuses to work until it is closed")
 			return
 		}

@@ -65,6 +65,10 @@ type Config struct {
 	// MetricsTokenFile holds a token that may read /metrics on the admin
 	// host and nothing else. Optional.
 	MetricsTokenFile string `json:"metrics_token_file,omitempty"`
+	// LinkTokenFile is set when the model runtime runs outside Docker. The
+	// edge then dials nothing for the API and admin hosts: the runtime's
+	// side connects to the admin host (see internal/link). Optional.
+	LinkTokenFile string `json:"link_token_file,omitempty"`
 	// LoadFile is the engine's sample of how busy the machine is, shown in
 	// /metrics. Optional.
 	LoadFile string `json:"load_file,omitempty"`
@@ -135,6 +139,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AdminUpstream != "" && c.AdminTokenFile == "" {
 		return errors.New("admin_upstream needs admin_token_file")
+	}
+	if c.LinkTokenFile != "" && (c.AdminTokenFile == "" || c.APIUpstream == "") {
+		return errors.New("link_token_file needs admin_token_file and api_upstream")
 	}
 	if c.MaxBodyBytes == 0 {
 		c.MaxBodyBytes = DefaultMaxBody

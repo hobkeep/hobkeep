@@ -395,9 +395,18 @@ func timestamp(dir string, snapshotVersion int64, key crypto.Signer, now time.Ti
 	return write(filepath.Join(dir, "metadata", "timestamp.json"), ts)
 }
 
-// Refresh re-signs the timestamp with a new expiry, for the scheduled
-// job, so a quiet catalog does not look frozen.
-func Refresh(dir string, key crypto.Signer, now time.Time) error {
+// SnapshotRenewal is how long before it expires the daily refresh renews
+// the snapshot. The signing workflow runs monthly and waits for approval;
+// without this the snapshot, at 30 days, would lapse between two runs.
+const SnapshotRenewal = 14 * 24 * time.Hour
+
+// Refresh is the scheduled job's step: it re-signs the timestamp with a new
+// expiry, so a quiet catalog does not look frozen, and renews the snapshot
+// when it expires within SnapshotRenewal. The snapshot key may be nil; the
+// timestamp is still refreshed, and an error says that the snapshot needs
+// it. The new snapshot names the same targets: only the online keys sign.
+func Refresh(dir string, k SigningKeys, now time.Time) error {
+	now = now.UTC().Truncate(time.Second)
 	old, err := readTimestamp(dir)
 	if err != nil {
 		return err
@@ -405,5 +414,23 @@ func Refresh(dir string, key crypto.Signer, now time.Time) error {
 	if old == nil {
 		return errors.New("nothing published yet")
 	}
-	return timestamp(dir, old.Signed.Meta["snapshot.json"].Version, key, now.UTC().Truncate(time.Second))
+	sv := old.Signed.Meta["snapshot.json"].Version
+	b, err := os.ReadFile(filepath.Join(dir, "metadata", fmt.Sprintf("%d.snapshot.json", sv))) // #nosec G304 -- the repository being published
+	if err != nil {
+		return err
+	}
+	snap, err := metadata.Snapshot().FromBytes(b)
+	if err != nil {
+		return fmt.Errorf("snapshot %d: %w", sv, err)
+	}
+	if snap.Signed.Expires.After(now.Add(SnapshotRenewal)) {
+		return timestamp(dir, sv, k.Timestamp, now)
+	}
+	if k.Snapshot == nil {
+		if err := timestamp(dir, sv, k.Timestamp, now); err != nil {
+			return err
+		}
+		return fmt.Errorf("the snapshot expires on %s and renewing it needs the snapshot key", snap.Signed.Expires.Format(time.DateOnly))
+	}
+	return snapshotAndTimestamp(dir, snap.Signed.Meta["targets.json"].Version, k, now)
 }

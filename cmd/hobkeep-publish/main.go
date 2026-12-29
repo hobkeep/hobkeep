@@ -18,7 +18,7 @@
 //	hobkeep-publish add-root -dir SITE N.root.json...
 //	hobkeep-publish sign-targets -dir SITE -catalog catalog.json -targets-key K -out signed/
 //	hobkeep-publish release -dir SITE -staged signed/ -snapshot-key K -timestamp-key K
-//	hobkeep-publish refresh -dir SITE -timestamp-key K
+//	hobkeep-publish refresh -dir SITE -timestamp-key K [-snapshot-key K]
 //
 // SITE is a checkout of the published repository (the pages branch).
 // A private key K is a key file, or yubikey:SLOT (yubikey:9c) for a key
@@ -401,12 +401,19 @@ func run(args []string) error {
 
 	case "refresh":
 		xk := fs.String("timestamp-key", "", "timestamp private key")
+		sk := fs.String("snapshot-key", "", "snapshot private key, to renew the snapshot when it is due")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		k, err := tufrepo.LoadKey(*xk, nil)
-		if err != nil {
+		var k tufrepo.SigningKeys
+		var err error
+		if k.Timestamp, err = tufrepo.LoadKey(*xk, nil); err != nil {
 			return err
+		}
+		if *sk != "" {
+			if k.Snapshot, err = tufrepo.LoadKey(*sk, nil); err != nil {
+				return err
+			}
 		}
 		return tufrepo.Refresh(need(*dir), k, time.Now())
 	}

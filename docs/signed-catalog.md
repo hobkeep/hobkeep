@@ -124,8 +124,9 @@ machine with `init-root` or `next-root`). On merge, its `sign` workflow:
 Monthly, `sign` re-signs an unchanged catalog when its targets expire
 within 45 days (with approval again). Daily, `refresh` re-signs the
 timestamp with a new 7-day expiry, so a quiet catalog does not look
-frozen, and fails loudly when the targets or the root are close to
-expiring.
+frozen, and renews the snapshot when it has 14 days left. Both use only the
+online keys, and the snapshot names the same targets. It fails loudly when
+the targets or the root are close to expiring.
 
 Keys come from `hobkeep-publish keygen [-encrypt] KEYFILE`: Ed25519,
 PKCS#8, mode 0600, never overwriting. `-encrypt` (for the root key files)

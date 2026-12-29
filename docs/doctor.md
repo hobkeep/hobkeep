@@ -31,9 +31,10 @@ side.
 ## The egress probe
 
 The probe is a throwaway container from hobkeep's own runtime image, which
-is already on the machine, so nothing is pulled. It joins `hobkeep_core`
-with hobkeep-dns as its resolver, under the same baseline as the stack (no
-capabilities, read-only, unprivileged user, 64 MB, 64 processes), and
+is already on the machine, so nothing is pulled. It runs once on
+`hobkeep_core` and once on `hobkeep_ingress`, the network only hobkeep-edge
+uses. It has hobkeep-dns as its resolver and the same baseline as the stack
+(no capabilities, read-only, unprivileged user, 64 MB, 64 processes), and
 tries to:
 
 - open TCP connections to 1.1.1.1:443, 8.8.8.8:443 and
@@ -49,3 +50,10 @@ probe out.
 A probe can only show the paths it tries. A connection to an address it
 does not try, or a covert channel, is not covered; the network being
 `internal` (checked under networks) is what closes those.
+
+`hobkeep up` refuses Docker Desktop. It runs containers in a virtual machine
+that gives every network except internal ones a way to the internet, so
+hobkeep-edge would have one too. Use Docker Engine.
+
+The probe looks for answers. It does not see a packet that leaves the machine
+and gets none.

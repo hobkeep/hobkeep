@@ -3,6 +3,7 @@
 package edge
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"syscall"
@@ -65,10 +66,15 @@ func delDefault(family uint8) error {
 	}
 	for _, m := range msgs {
 		if m.Header.Type == unix.NLMSG_ERROR && len(m.Data) >= 4 {
-			if code := *(*int32)(unsafe.Pointer(&m.Data[0])); code != 0 { // #nosec G103 -- nlmsgerr's first field
-				return syscall.Errno(-code)
+			// nlmsgerr starts with the negated errno, or 0 for success.
+			code := int64(int32(binary.NativeEndian.Uint32(m.Data[:4]))) // #nosec G115 -- reinterpreting the kernel's int32
+			if code == 0 {
+				return nil
 			}
-			return nil
+			if code < 0 && code > -4096 {
+				return syscall.Errno(uint32(-code))
+			}
+			return fmt.Errorf("netlink error %d", code)
 		}
 	}
 	return errors.New("no answer from netlink")

@@ -160,7 +160,7 @@ flowchart TB
   Hyper-V inbound block) is in `main`; see [wsl.md](wsl.md). Creating and
   signing the minimal Debian distro, and the native AMD path, are still to
   come.
-- **macOS:** models run outside Docker so they can use the GPU. The installer
+- **macOS:** models run outside Docker so they can use the GPU; see the design in [macos.md](macos.md). The installer
   handles the split.
 - **GPU in containers:** on Linux and Windows with an NVIDIA GPU the stack runs
   llama-swap's CUDA image with the GPU attached through CDI, to that

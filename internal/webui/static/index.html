@@ -12,36 +12,89 @@
 <header>
   <h1>hobkeep</h1>
   <p id="state" role="status">Connecting…</p>
-  <a id="chat" class="button" target="_blank" rel="noopener noreferrer" hidden>Open chat</a>
+  <a id="charts" class="button" target="_blank" rel="noopener noreferrer" hidden>Open load charts</a>
   <button id="game" type="button" hidden></button>
+  <a id="chat" class="button main" target="_blank" rel="noopener noreferrer" hidden>Open chat</a>
 </header>
 <p id="problem" role="alert" hidden></p>
 <main id="main" hidden>
-  <section>
-    <h2>Services</h2>
-    <table><thead><tr><th>Service</th><th>State</th><th>Health</th></tr></thead><tbody id="services"></tbody></table>
+  <nav id="tiles" aria-label="Overview">
+    <button type="button" data-to="services-card"><span>Services running</span><strong id="tile-services">–</strong><small id="tile-services-note"></small></button>
+    <button type="button" data-to="egress-card"><span>Internet attempts refused</span><strong id="tile-egress">–</strong><small id="tile-egress-note"></small></button>
+    <button type="button" data-to="doctor-card"><span>Security check</span><strong id="tile-doctor">–</strong><small id="tile-doctor-note">Not run yet</small></button>
+    <button type="button" data-to="models-card"><span>Free space for models</span><strong id="tile-disk">–</strong><small id="tile-disk-note"></small></button>
+  </nav>
+
+  <section class="wide" id="egress-card">
+    <h2>Attempts to reach the internet</h2>
+    <p class="note">What hobkeep's containers tried and was refused.</p>
+    <div class="filters">
+      <label>Period <select id="egress-range"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
+      <label>Service <select id="egress-from"><option value="">All</option></select></label>
+      <label>Address <input id="egress-find" type="search" placeholder="Part of a name" autocomplete="off" spellcheck="false"></label>
+      <button id="egress-clear" type="button" hidden>Clear filters</button>
+    </div>
+    <div class="split">
+      <div>
+        <h3 id="egress-sum"></h3>
+        <div id="egress-chart" class="chart" tabindex="0" role="group" aria-describedby="egress-help"></div>
+        <p class="note" id="egress-help">Select a bar to list only that time. With the keyboard: arrow keys, then Enter.</p>
+        <details><summary>Show the numbers</summary><div class="scroll short"><table><thead><tr><th>Time</th><th class="num">Refused</th></tr></thead><tbody id="egress-numbers"></tbody></table></div></details>
+      </div>
+      <div>
+        <h3 id="egress-list-title"></h3>
+        <div class="scroll"><table id="egress-table"><thead><tr>
+          <th data-sort="name"><button type="button">Address</button></th>
+          <th data-sort="from"><button type="button">Service</button></th>
+          <th data-sort="n" class="num"><button type="button">Times</button></th>
+          <th data-sort="time"><button type="button">Last</button></th>
+        </tr></thead><tbody id="egress"></tbody></table></div>
+      </div>
+    </div>
   </section>
-  <section>
+
+  <section id="services-card">
+    <h2>Services</h2>
+    <table><tbody id="services"></tbody></table>
+    <p class="note" id="charts-hint" hidden>For speed and load over time, turn on the load charts: hobkeep up --dashboards</p>
+  </section>
+
+  <section id="models-card">
     <h2>Models on this computer</h2>
     <ul id="models"></ul>
+    <div id="disk" hidden>
+      <h3 id="disk-title"></h3>
+      <div id="disk-bar" role="img"></div>
+      <ul id="disk-key"></ul>
+    </div>
+    <p class="note" id="disk-note" hidden></p>
     <p class="note" id="hardware"></p>
   </section>
-  <section>
-    <h2>Attempts to reach the internet</h2>
-    <p class="note">What hobkeep's containers tried in the last 24 hours and was refused.</p>
-    <ul id="egress"></ul>
-  </section>
-  <section>
+
+  <section class="wide" id="doctor-card">
     <h2>Security check</h2>
-    <button id="check" type="button">Run the check</button>
+    <div class="filters">
+      <button id="check" type="button">Run the check</button>
+      <div id="doctor-filter" role="group" aria-label="Show"></div>
+      <span class="note" id="doctor-time" role="status"></span>
+    </div>
     <ul id="doctor"></ul>
   </section>
-  <section class="wide">
+
+  <section class="wide" id="logs-card">
     <h2>Logs</h2>
-    <p><label>Service <select id="service"><option value="">all</option></select></label>
-    <button id="reload" type="button">Load</button></p>
-    <pre id="logs" tabindex="0" aria-label="Log lines"></pre>
+    <div class="filters">
+      <label>Period <select id="log-range"><option value="600">Last 10 minutes</option><option value="3600" selected>Last hour</option><option value="86400">Last 24 hours</option><option value="">All kept</option></select></label>
+      <label>Service <select id="service"><option value="">All</option></select></label>
+      <label>Show <select id="log-level"><option value="">Everything</option><option value="warn">Warnings and errors</option><option value="bad">Errors only</option></select></label>
+      <label>Text <input id="log-find" type="search" placeholder="Search these lines" autocomplete="off" spellcheck="false"></label>
+      <button id="reload" type="button">Refresh</button>
+      <label class="check"><input id="log-follow" type="checkbox"> Keep updating</label>
+    </div>
+    <p class="note" id="log-count" role="status"></p>
+    <div id="logs" tabindex="0" role="region" aria-label="Log lines"></div>
   </section>
 </main>
+<div id="tip" hidden></div>
 </body>
 </html>

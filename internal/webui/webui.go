@@ -36,6 +36,7 @@ var allowed = map[string]bool{
 	"GET " + api.PathVersion:     true,
 	"GET " + api.PathStackStatus: true,
 	"GET " + api.PathModels:      true,
+	"GET " + api.PathStorage:     true,
 	"GET " + api.PathHardware:    true,
 	"GET " + api.PathDoctor:      true,
 	"GET " + api.PathEgress:      true,

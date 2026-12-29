@@ -4,12 +4,26 @@
 hobkeep ui
 ```
 
-This prints a link to open in your browser. The page shows the services,
-your models, blocked attempts to reach the internet and the logs. It can run
-the security check, turn game mode on and off, and open the chat. Ctrl-C
-stops the page; the stack keeps running.
+This prints a link to open in your browser. Ctrl-C stops the page; the stack
+keeps running. The page can turn game mode on and off, open the chat, and
+shows:
 
-For charts over time, see [dashboards.md](dashboards.md).
+- **An overview:** services, refused attempts to reach the internet, the
+  security check and the free space for models. Select one to go to its part
+  of the page.
+- **Attempts to reach the internet**, as a chart and a list, for the last 24
+  hours, 7 days or 30 days. Filter by service or address, sort the list, or
+  select a bar to list only that hour or day.
+- **Services**, with the ones that need attention first.
+- **Models**, and what fills the drive they are on.
+- **The security check**, worst results first. It runs only when you ask.
+- **Logs**, by period, service, level and text. The page loads at most the
+  last 500 lines of each service, and searches only those. Programs write
+  levels in their own way, so "warnings and errors" is a guess: search
+  everything before you conclude that nothing went wrong.
+
+For the speed and the load of the machine over time, turn on the
+[load charts](dashboards.md). A button then opens them.
 
 ## Security
 
@@ -23,7 +37,7 @@ For charts over time, see [dashboards.md](dashboards.md).
 - **No cookies**, so another site or a program on another port cannot use your
   session. Requests with another Host or Origin are refused too.
 - **It can do less than the command line.** It cannot see or create API keys,
-  download models, or start and stop the stack.
+  download or move models, or start and stop the stack.
 - **Text from containers stays text.** It is never turned into HTML, and the
   page may load nothing from elsewhere.
 

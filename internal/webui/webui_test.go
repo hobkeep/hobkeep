@@ -80,20 +80,21 @@ func TestOnlyTheTabReachesTheEngine(t *testing.T) {
 		hdr          []string
 		code         int
 	}{
-		"no token":       {"GET", "/v1/stack/status", nil, 401},
-		"wrong token":    {"GET", "/v1/stack/status", []string{"Authorization", tok + "x"}, 401},
-		"empty token":    {"GET", "/v1/stack/status", []string{"Authorization", "Bearer "}, 401},
-		"token in query": {"GET", "/v1/stack/status?token=" + tok[7:], nil, 401},
-		"rebinding":      {"GET", "/v1/stack/status", []string{"Authorization", tok, "Host", "evil.example:40123"}, 421},
-		"localhost name": {"GET", "/", []string{"Host", "localhost:40123"}, 421},
-		"another site":   {"POST", "/v1/game/pause", []string{"Authorization", tok, "Origin", "http://evil.example"}, 403},
-		"another port":   {"POST", "/v1/game/pause", []string{"Authorization", tok, "Origin", "http://127.0.0.1:1"}, 403},
-		"API keys":       {"GET", "/v1/keys", []string{"Authorization", tok}, 404},
-		"new API key":    {"POST", "/v1/keys", []string{"Authorization", tok}, 404},
-		"stop the stack": {"POST", "/v1/stack/down", []string{"Authorization", tok}, 404},
-		"dot segments":   {"GET", "/v1/game/../keys", []string{"Authorization", tok}, 404},
-		"encoded path":   {"GET", "/v1%2Fkeys", []string{"Authorization", tok}, 404},
-		"wrong method":   {"DELETE", "/v1/game", []string{"Authorization", tok}, 404},
+		"no token":        {"GET", "/v1/stack/status", nil, 401},
+		"wrong token":     {"GET", "/v1/stack/status", []string{"Authorization", tok + "x"}, 401},
+		"empty token":     {"GET", "/v1/stack/status", []string{"Authorization", "Bearer "}, 401},
+		"token in query":  {"GET", "/v1/stack/status?token=" + tok[7:], nil, 401},
+		"rebinding":       {"GET", "/v1/stack/status", []string{"Authorization", tok, "Host", "evil.example:40123"}, 421},
+		"localhost name":  {"GET", "/", []string{"Host", "localhost:40123"}, 421},
+		"another site":    {"POST", "/v1/game/pause", []string{"Authorization", tok, "Origin", "http://evil.example"}, 403},
+		"another port":    {"POST", "/v1/game/pause", []string{"Authorization", tok, "Origin", "http://127.0.0.1:1"}, 403},
+		"API keys":        {"GET", "/v1/keys", []string{"Authorization", tok}, 404},
+		"new API key":     {"POST", "/v1/keys", []string{"Authorization", tok}, 404},
+		"stop the stack":  {"POST", "/v1/stack/down", []string{"Authorization", tok}, 404},
+		"move the models": {"POST", "/v1/storage/models-dir", []string{"Authorization", tok}, 404},
+		"dot segments":    {"GET", "/v1/game/../keys", []string{"Authorization", tok}, 404},
+		"encoded path":    {"GET", "/v1%2Fkeys", []string{"Authorization", tok}, 404},
+		"wrong method":    {"DELETE", "/v1/game", []string{"Authorization", tok}, 404},
 	} {
 		if w := e.do(tc.method, tc.path, "", tc.hdr...); w.Code != tc.code {
 			t.Errorf("%s: %d, want %d", name, w.Code, tc.code)

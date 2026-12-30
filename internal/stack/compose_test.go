@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"maps"
 	"net/netip"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hobkeep/hobkeep/internal/edge"
 	"github.com/hobkeep/hobkeep/internal/home"
 )
 
@@ -215,5 +217,41 @@ func TestScanModels(t *testing.T) {
 	}
 	if len(ms) != 2 || ms[0].Name != "a" || ms[1].Name != "b-model" {
 		t.Fatalf("%+v", ms)
+	}
+}
+
+// With a native runtime there is no runtime container, and the edge gets
+// the link token and refuses to work while it has a way out.
+func TestNative(t *testing.T) {
+	linuxPaths(t)
+	p := testParams(t)
+	p.Native = true
+	f, err := Generate(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Services map[string]map[string]any `json:"services"`
+	}
+	if err := json.Unmarshal(f.Compose, &c); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := c.Services[ServiceRuntime]; ok {
+		t.Fatal("runtime container with a native runtime")
+	}
+	e := c.Services[ServiceEdge]
+	if !strings.Contains(fmt.Sprint(e["volumes"]), ":/run/secrets/edge-link-token:ro") || strings.Contains(fmt.Sprint(e["depends_on"]), ServiceRuntime) {
+		t.Fatalf("edge: %v %v", e["volumes"], e["depends_on"])
+	}
+	var ec edge.Config
+	if err := json.Unmarshal(f.Edge, &ec); err != nil {
+		t.Fatal(err)
+	}
+	if !ec.RequireOffline || ec.LinkTokenFile != "/run/secrets/edge-link-token" {
+		t.Fatalf("edge config: %+v", ec)
+	}
+	p.NVIDIA = true
+	if _, err := Generate(p); err == nil {
+		t.Fatal("native with NVIDIA accepted")
 	}
 }

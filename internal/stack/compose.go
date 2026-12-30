@@ -92,6 +92,10 @@ type Params struct {
 	// sign-up page in that window.
 	Bootstrap  bool
 	AdminEmail string
+	// Native leaves the model runtime out of Compose: it runs on the host
+	// (macOS, for the GPU) and dials in to the edge over the link. The edge
+	// then refuses to work while its container has a way out.
+	Native bool
 }
 
 // Files is the generator's output, relative to Layout.Config.
@@ -131,6 +135,9 @@ func (p Params) validate() error {
 			}
 		}
 		seen[m.Name] = true
+	}
+	if p.Native && p.NVIDIA {
+		return errors.New("a native runtime has no NVIDIA container")
 	}
 	if p.Bootstrap && p.AdminEmail == "" {
 		return errors.New("bootstrap needs an admin email")
@@ -179,6 +186,10 @@ func Generate(p Params) (*Files, error) {
 		PauseFile:      "/var/lib/hobkeep/edge/paused.json",
 		MasterKeyFile:  "/run/secrets/upstream-api-key",
 		AdminTokenFile: "/run/secrets/edge-admin-token",
+	}
+	if p.Native {
+		ec.LinkTokenFile = "/run/secrets/" + secrets.EdgeLinkToken
+		ec.RequireOffline = true
 	}
 	if p.Dashboards {
 		ec.DashUpstream = fmt.Sprintf("http://%s:%d", ServiceGrafana, grafanaPort)
@@ -268,7 +279,9 @@ func Generate(p Params) (*Files, error) {
 	}
 	rt["healthcheck"] = map[string]any{"disable": true}
 	rt["depends_on"] = []string{ServiceDNS}
-	services[ServiceRuntime] = rt
+	if !p.Native {
+		services[ServiceRuntime] = rt
+	}
 
 	ui := baseline("data")
 	ui["image"] = p.Lock.Images[ServiceWebUI].Ref
@@ -295,10 +308,16 @@ func Generate(p Params) (*Files, error) {
 			sec(secrets.UpstreamKey) + ":/run/secrets/upstream-api-key:ro",
 			sec(secrets.EdgeAdminToken) + ":/run/secrets/edge-admin-token:ro",
 		}
+		if p.Native {
+			e["volumes"] = append(e["volumes"].([]string), sec(secrets.EdgeLinkToken)+":/run/secrets/"+secrets.EdgeLinkToken+":ro")
+		}
 		if p.Dashboards {
 			e["volumes"] = append(e["volumes"].([]string), sec(secrets.EdgeMetricsToken)+":/run/secrets/"+secrets.EdgeMetricsToken+":ro")
 		}
 		e["depends_on"] = []string{ServiceRuntime, ServiceWebUI}
+		if p.Native {
+			e["depends_on"] = []string{ServiceWebUI}
+		}
 		e["mem_limit"] = "128m"
 		services[ServiceEdge] = e
 	}

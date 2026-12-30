@@ -48,9 +48,13 @@ type Options struct {
 	Dashboards *bool
 	Docker     Docker
 	// Executable is the linux hobkeep binary baked into the runtime image
-	// (normally os.Executable()).
+	// (normally os.Executable(); on macOS, the Linux build for the Docker
+	// Desktop VM).
 	Executable string
-	Out        io.Writer
+	// StartNative starts the model runtime on the host (macOS), once the
+	// stack is up and config/native.json is written. Required on macOS.
+	StartNative func(context.Context) error
+	Out         io.Writer
 	// Hardware detects the machine; nil means the real one.
 	Hardware func(context.Context) hardware.Report
 	// HealthTimeout bounds each wait for a service; zero means 5 minutes.
@@ -77,8 +81,15 @@ type UpResult struct {
 // the stack. It is idempotent: running it again regenerates config and lets
 // Compose converge.
 func Up(ctx context.Context, o Options) (*UpResult, error) {
-	if runtime.GOOS != "linux" {
-		return nil, errors.New("hobkeep up runs on Linux, and on Windows inside the hobkeep WSL distro; macOS comes in v0.2")
+	native := runtime.GOOS == "darwin"
+	switch {
+	case runtime.GOOS == "linux":
+	case native && runtime.GOARCH == "arm64":
+		if o.StartNative == nil {
+			return nil, errors.New("no way to start the native model runtime")
+		}
+	default:
+		return nil, errors.New("hobkeep up runs on Linux, on Windows inside the hobkeep WSL distro, and on Apple Silicon Macs")
 	}
 	if p, err := Paused(o.Root); err != nil {
 		return nil, err
@@ -86,7 +97,7 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 		return nil, fmt.Errorf("%w: run hobkeep game off first", ErrPaused)
 	}
 	if o.Port == 0 {
-		o.Port = edge.DefaultPort
+		o.Port = DefaultPort()
 	}
 	if !o.Subnet.IsValid() {
 		o.Subnet = DefaultSubnet
@@ -109,8 +120,12 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	if _, err := d.Run(ctx, time.Minute, "compose", "version", "--short"); err != nil {
 		return nil, fmt.Errorf("docker compose plugin not available: %w", err)
 	}
-	if err := refuseDockerDesktop(ctx, d); err != nil {
-		return nil, err
+	// On a Mac, Docker Desktop is the only Docker, and the edge's way out
+	// is closed by IsolateEdge instead.
+	if !native {
+		if err := refuseDockerDesktop(ctx, d); err != nil {
+			return nil, err
+		}
 	}
 	user, rootless, err := containerUser(ctx, d)
 	if err != nil {
@@ -137,6 +152,11 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	}
 	if _, err := st.Ensure(m, secrets.Stack...); err != nil {
 		return nil, err
+	}
+	if native {
+		if _, err := st.Ensure(m, secrets.EdgeLinkToken); err != nil {
+			return nil, err
+		}
 	}
 	set, err := loadSettings(l)
 	if err != nil {
@@ -188,10 +208,19 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 		detect = func(ctx context.Context) hardware.Report { return hardware.Detect(ctx, hardware.DefaultSources()) }
 	}
 	hw := detect(ctx)
-	gpu := pickGPU(ctx, d, out, hw)
-	models, err = tune(out, o.Root, hw, gpu != "", models)
-	if err != nil {
-		return nil, err
+	gpu := ""
+	if native {
+		// llama.cpp puts every layer it can on the Mac's GPU by itself.
+		gpu = "Apple GPU (Metal)"
+		for _, g := range hw.GPUs {
+			gpu = g.Model + " (Metal)"
+		}
+	} else {
+		gpu = pickGPU(ctx, d, out, hw)
+		models, err = tune(out, o.Root, hw, gpu != "", models)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	res := &UpResult{
@@ -211,7 +240,7 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	for _, mo := range models {
 		res.Models = append(res.Models, mo.Name)
 	}
-	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, NVIDIA: gpu != "", Dashboards: set.Dashboards, AdminEmail: o.AdminEmail}
+	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, NVIDIA: gpu != "" && !native, Native: native, Dashboards: set.Dashboards, AdminEmail: o.AdminEmail}
 
 	secretKey, err := st.Read(secrets.WebUISecretKey)
 	if err != nil {
@@ -246,6 +275,28 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	fmt.Fprintln(out, "Starting the stack...")
 	if err := apply(ctx, d, m, l, p); err != nil {
 		return nil, err
+	}
+	if native {
+		if err := IsolateEdge(ctx, d, image); err != nil {
+			return nil, err
+		}
+		nc, err := json.MarshalIndent(NativeConfig{EdgePort: o.Port, RuntimePort: o.Port + 1, Models: models, Image: image}, "", "  ")
+		if err != nil {
+			return nil, err
+		}
+		path := filepath.Join(l.Config, NativeFile)
+		if !m.Has(manifest.KindFile, path) {
+			if err := m.Record(manifest.KindFile, path, map[string]string{manifest.AttrClass: manifest.ClassData}, func() error { return nil }); err != nil {
+				return nil, err
+			}
+		}
+		if err := os.WriteFile(path, append(nc, '\n'), 0o600); err != nil {
+			return nil, err
+		}
+		fmt.Fprintln(out, "Starting the model runtime on the Mac's GPU...")
+		if err := o.StartNative(ctx); err != nil {
+			return nil, err
+		}
 	}
 	if err := waitWebUI(ctx, d, o.HealthTimeout); err != nil {
 		return nil, err

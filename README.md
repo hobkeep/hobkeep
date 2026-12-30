@@ -12,15 +12,17 @@ running, and gets out of the way when you start a game.
 > The design aims for the properties below, and CI tests several of them on
 > every change (no container egress, loopback-only ports, the container
 > baseline, verified downloads). But there has been no independent review, no
-> release, Windows is experimental (CPU only), and
-> macOS is not yet supported end to end. Do not rely
+> release, Windows is experimental (not yet run on a real PC or GPU), and
+> macOS has been run on one Mac only. Do not rely
 > on Hobkeep to protect sensitive data yet. Found a hole? See
 > [SECURITY.md](SECURITY.md).
 
 What works today, on Linux: `hobkeep up` (the stack on rootless Docker under a
 dedicated service user), verified model downloads, hardware detection, the
-model recommender, `hobkeep doctor`, the egress log, per-app API keys, and a
-clean `hobkeep uninstall`. Follow the
+model recommender, `hobkeep doctor`, the egress log, per-app API keys, game
+mode, optional Grafana dashboards, a local web dashboard, and a clean
+`hobkeep uninstall`. On a Mac with Apple Silicon the same works, with the
+models on the GPU outside Docker (see [docs/macos.md](docs/macos.md)). Follow the
 [v0.1 milestone](https://github.com/hobkeep/hobkeep/milestones) for progress.
 
 ## Principles
@@ -85,7 +87,7 @@ egress point, the Windows (WSL2) and macOS splits, and what is still planned.
 |---|---|
 | Linux | First-class |
 | Windows 11 with WSL2 | **Experimental.** The CLI, the installer, the locked-down WSL distro and the stack inside it are tested in CI; not yet tested on desktop Windows 11 or with a real NVIDIA card |
-| macOS on Apple Silicon | Planned for v0.2; the CLI works |
+| macOS on Apple Silicon | **Experimental.** The models run natively on Metal in a sandbox and the rest in Docker Desktop; tested in CI and on an M4 Mac |
 
 ## Security
 

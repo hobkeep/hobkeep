@@ -306,7 +306,7 @@ function drawMessage(m) {
 }
 function drawError() {
   $("chat-error").hidden = !now.error;
-  $("chat-error-text").textContent = now.error;
+  $("chat-error-text").textContent = now.error.replace(/([^.!?:])$/, "$1.");
   $("again").hidden = !!now.broken || now.messages.at(-1)?.role !== "user" && !now.cut;
 }
 

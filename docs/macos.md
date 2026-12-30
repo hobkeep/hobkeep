@@ -1,7 +1,7 @@
-# macOS design (planned for v0.2)
+# macOS
 
-Not built yet. This is how hobkeep will run on a Mac with Apple Silicon, and
-why it differs from Linux.
+How hobkeep runs on a Mac with Apple Silicon, and why it differs from Linux.
+It is experimental: tested in CI and on one M4 Mac.
 
 ## Layout
 

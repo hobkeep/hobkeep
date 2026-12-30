@@ -146,22 +146,23 @@ flowchart TB
         FW --- WSL
     end
 
-    subgraph MAC["macOS, Apple Silicon (planned v0.2)"]
-        M1["Model runtime natively on Metal<br/>(Docker on Mac has no GPU)"]
-        M2["Rest of the stack in Docker"]
+    subgraph MAC["macOS, Apple Silicon (works today)"]
+        M1["llama-swap natively on Metal, in a sandbox<br/>(Docker on Mac has no GPU)"]
+        M2["Docker Desktop: edge, dns, Open WebUI"]
         M2 --> M1
     end
 
     classDef planned stroke-dasharray: 5 5,color:#888
-    class W3,M1,M2 planned
+    class W3 planned
 ```
 
 - **Windows:** the WSL lockdown (`wsl.conf`, fstab-only drive mounts, the
   Hyper-V inbound block) is in `main`; see [wsl.md](wsl.md). Creating and
   signing the minimal Debian distro, and the native AMD path, are still to
   come.
-- **macOS:** models run outside Docker so they can use the GPU; see the design in [macos.md](macos.md). The installer
-  handles the split.
+- **macOS:** models run natively, outside Docker, so they can use the GPU,
+  inside a macOS sandbox and reached only through hobkeep-edge; see
+  [macos.md](macos.md). `hobkeep up` handles the split.
 - **GPU in containers:** on Linux and Windows with an NVIDIA GPU the stack runs
   llama-swap's CUDA image with the GPU attached through CDI, to that
   container only; see [gpu.md](gpu.md). Not yet run on a real card. AMD and
@@ -171,9 +172,7 @@ flowchart TB
 
 | Component | Release |
 |---|---|
-| Grafana and Prometheus, with alerts, optional (see [dashboards.md](dashboards.md)); Loki and Langfuse to come | v0.2 |
-| Web dashboard (localhost-only, authenticated, same engine API; see [web-dashboard.md](web-dashboard.md)): first version, started by hand | v0.2 |
-| Game mode (frees VRAM, refuses requests, never reroutes to cloud; see [game-mode.md](game-mode.md)) | v0.2 |
+| Loki and Langfuse, beside the optional Grafana and Prometheus that exist today ([dashboards.md](dashboards.md)) | v0.2 |
 | Our own Go gateway between edge and llama-swap; sandboxed agents, MCP tools, local RAG | v0.3 to v0.4 |
 | Privacy guard, optional cloud fallback, Tailscale remote access, encrypted backup | v0.4 |
 | Safe updater with rollback, full security score, tray app | v0.5 |

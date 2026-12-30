@@ -79,11 +79,25 @@ if [ "${HOBKEEP_FAKE_GPU:-}" = 1 ]; then
   asvc docker info --format '{{json .DiscoveredDevices}}' | tee /dev/stderr | grep -q 'nvidia.com/gpu=all' || fail "rootless Docker does not see the GPU"
 fi
 
+if [ "${HOBKEEP_FAKE_GPU:-}" = amd ]; then
+  step "system install wrote the rule that lets _hobkeep open AMD render nodes"
+  hkuid=$(id -u _hobkeep)
+  grep -q "ATTRS{vendor}==\"0x1002\", RUN+=\"/usr/bin/setfacl -m u:$hkuid:rw \$devnode\"" /etc/udev/rules.d/70-hobkeep-gpu.rules || fail "no GPU rule for uid $hkuid"
+fi
+
 step "hobkeep up through the service (as $USER, no sudo)"
 port=7300
 hk() { sg hobkeep -c "$bin $*"; }
 hk up --port "$port" 2>&1 | tee "$RUNNER_TEMP/up1.txt"
 grep -q "Password:" "$RUNNER_TEMP/up1.txt" || fail "first up printed no admin password"
+if [ "${HOBKEEP_FAKE_GPU:-}" = amd ]; then
+  # The stand-in node is root-only and, having no kernel device behind it,
+  # gets no udev event: up must refuse it and use the CPU.
+  grep -q "cannot open /dev/dri/renderD128" "$RUNNER_TEMP/up1.txt" || fail "up did not say it cannot open the render node"
+  grep -q "Runs on: the CPU" "$RUNNER_TEMP/up1.txt" || fail "up used a GPU it cannot open"
+  # What the rule does when a real card appears.
+  sudo setfacl -m "u:$hkuid:rw" /dev/dri/renderD128
+fi
 pgrep -u "$USER" -af 'docker compose|llama-swap|open-webui' && fail "stack processes run as $USER"
 
 step "pull the test model through the service (verified download, no sudo)"
@@ -111,6 +125,16 @@ if [ "${HOBKEEP_FAKE_GPU:-}" = 1 ]; then
   asvc docker exec llama-swap ldconfig -p | tee /dev/stderr | grep -q 'libcuda.so.1 .*/usr/lib/wsl/drivers/' || fail "the runtime cannot find the driver's CUDA library"
   for c in hobkeep-dns hobkeep-edge open-webui; do
     r=$(asvc docker inspect --format '{{json .HostConfig.DeviceRequests}}' "$c")
+    case "$r" in null | "[]") ;; *) fail "$c has devices: $r" ;; esac
+  done
+fi
+if [ "${HOBKEEP_FAKE_GPU:-}" = amd ]; then
+  grep -q "Runs on: AMD GPU (device 0x744c) (Vulkan, experimental)" "$RUNNER_TEMP/up2.txt" || fail "up did not pick the AMD GPU"
+  asvc docker inspect --format '{{.Config.Image}}' llama-swap | grep -q 'llama-swap:v275-vulkan-' || fail "the runtime is not the Vulkan image"
+  d=$(asvc docker inspect --format '{{json .HostConfig.Devices}}' llama-swap)
+  [ "$d" = '[{"PathOnHost":"/dev/dri/renderD128","PathInContainer":"/dev/dri/renderD128","CgroupPermissions":"rw"}]' ] || fail "runtime devices: $d"
+  for c in hobkeep-dns hobkeep-edge open-webui; do
+    r=$(asvc docker inspect --format '{{json .HostConfig.Devices}}' "$c")
     case "$r" in null | "[]") ;; *) fail "$c has devices: $r" ;; esac
   done
 fi
@@ -254,4 +278,8 @@ for p in /etc/systemd/system/hobkeep-engine.service /etc/systemd/user/hobkeep-do
   [ ! -e "$p" ] || fail "$p left behind"
 done
 ! systemctl is-enabled --quiet hobkeep-engine 2>/dev/null || fail "engine unit still enabled"
+if [ "${HOBKEEP_FAKE_GPU:-}" = amd ]; then
+  [ ! -e /etc/udev/rules.d/70-hobkeep-gpu.rules ] || fail "the GPU rule is left behind"
+  ! getfacl -n /dev/dri/renderD128 2>/dev/null | grep -q "^user:$hkuid:" || fail "the render node keeps _hobkeep's ACL entry"
+fi
 echo; echo "PASS"

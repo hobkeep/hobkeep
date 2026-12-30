@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gives a CI machine a stand-in AMD GPU for TestRealDockerAMDPlumbing: a
+# Gives a CI machine a stand-in AMD GPU for the AMD case of scripts/ci/service-user-test.sh: a
 # sysfs view of an RX 7900 XT (the hardware fixture) mounted over
 # /sys/class/drm, and /dev/dri/renderD128 as a copy of /dev/null that only
 # root may open. Needs root. Never run it on a machine with a real GPU.

@@ -89,8 +89,8 @@ toolkit, through the service install the distro uses. The driver is a
 stand-in in both. It has **not yet been run on a real NVIDIA card**, on
 Linux or on Windows.
 
-AMD GPUs on Linux are tested the same way, with a stand-in render node
-(below). Intel GPUs are detected, but models run on the CPU there for now.
+AMD GPUs on Linux are tested the same way, through the service install
+and rootless Docker, with a stand-in render node (below). Intel GPUs are detected, but models run on the CPU there for now.
 
 ## AMD GPUs on Linux (experimental)
 
@@ -125,9 +125,10 @@ How the card is attached:
 - No other container gets a device, and `hobkeep doctor` fails if one
   does, or if the runtime has any device other than a render node.
 
-An NVIDIA GPU is used in preference to an AMD one. Without
-`system install`, rootful Docker in a desktop session may already let your
-user open the node; `up` checks either way.
+An NVIDIA GPU is used in preference to an AMD one. The ACL entry only
+works under rootless Docker, which passes the host's node into the
+container. Rootful Docker (development only) makes a copy of the node
+inside, with its owner and mode but without ACLs. `up` checks either way.
 
 The same caveat applies as for NVIDIA: the container can talk to the
 `amdgpu` kernel driver and Mesa's Vulkan driver, so keep the kernel and

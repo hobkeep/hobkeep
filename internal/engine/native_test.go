@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,12 +40,18 @@ func TestStatusNativeRuntime(t *testing.T) {
 		t.Fatalf("without a native runtime: %v %v", rows, err)
 	}
 
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr()
+	use := func(a net.Addr) {
+		addr = a
+		writeFile(t, filepath.Join(l.Config, stack.NativeFile), stack.NativeConfig{RuntimePort: a.(*net.TCPAddr).Port})
 	}
-	defer func() { _ = ln.Close() }()
-	writeFile(t, filepath.Join(l.Config, stack.NativeFile), stack.NativeConfig{RuntimePort: ln.Addr().(*net.TCPAddr).Port})
+	use(addr)
 
 	check := func(what, wantState, wantHealth string) {
 		t.Helper()
@@ -51,13 +59,22 @@ func TestStatusNativeRuntime(t *testing.T) {
 		if err != nil || len(rows) != 1 {
 			t.Fatalf("%s: %v %v", what, rows, err)
 		}
-		if r := rows[0]; r.Service != NativeService || r.State != wantState || r.Health != wantHealth || r.Ports != ln.Addr().String() {
+		if r := rows[0]; r.Service != NativeService || r.State != wantState || r.Health != wantHealth || r.Ports != addr.String() {
 			t.Errorf("%s: %+v", what, r)
 		}
 	}
 	check("answers", "running", "healthy")
-	_ = ln.Close()
-	check("does not answer", "running", "unhealthy")
+	srv.Close()
+	check("nothing listens", "running", "unhealthy")
+
+	// Frozen: the system accepts the connection, and no answer comes.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	use(ln.Addr())
+	check("frozen", "running", "unhealthy")
 	writeFile(t, l.EdgePause(), stack.Pause{Reason: "test"})
 	check("game mode", "running", "")
 	state = ""

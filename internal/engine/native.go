@@ -3,7 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
-	"net"
+	"net/http"
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/home"
@@ -21,9 +21,9 @@ func NativeStatus(ctx context.Context, root string) (stack.ServiceStatus, bool) 
 }
 
 // nativeRow asks the service manager, through agent, and then the runtime's
-// port: the LaunchAgent keeps running while the runtime it looks after
-// crashes and restarts. In game mode the runtime is stopped on purpose, so
-// the port is not asked.
+// /health: the LaunchAgent keeps running while the runtime it looks after
+// crashes and restarts, and a frozen runtime still accepts connections. In
+// game mode the runtime is stopped on purpose, so it is not asked.
 func nativeRow(ctx context.Context, root string, agent func(context.Context) string) (stack.ServiceStatus, bool) {
 	if agent == nil {
 		return stack.ServiceStatus{}, false
@@ -44,11 +44,29 @@ func nativeRow(ctx context.Context, root string, agent func(context.Context) str
 			break
 		}
 		r.Health = "unhealthy"
-		d := net.Dialer{Timeout: time.Second}
-		if c, err := d.DialContext(ctx, "tcp", r.Ports); err == nil {
-			_ = c.Close()
+		if answers(ctx, "http://"+r.Ports+"/health") {
 			r.Health = "healthy"
 		}
 	}
 	return r, true
+}
+
+// answers reports whether url, on this computer, says 200 within two
+// seconds. It uses no proxy and follows no redirect.
+func answers(ctx context.Context, url string) bool {
+	c := &http.Client{
+		Timeout:       2 * time.Second,
+		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }

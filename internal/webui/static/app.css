@@ -26,6 +26,7 @@ h2 { font-size: 16px; font-weight: 600; margin: 0 0 8px; }
 #strip:hover { background: none; }
 #strip span { flex: 1; background: var(--bar); border-radius: 3px 3px 0 0; }
 #strip .none { height: 3px; background: var(--none); border-radius: 2px; }
+.cap { margin: 0 0 8px; font-size: 14px; color: var(--dim); }
 .ends { display: flex; justify-content: space-between; margin: 8px 0 0; font-size: 14px; color: var(--dim); }
 .icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 22px 24px; }

@@ -114,11 +114,12 @@ function headline() {
   if (!known) say = "hobkeep’s state is not known.";
   else if (!up()) { say = "hobkeep is not running."; lead = "Start it with: hobkeep up"; }
   else if (paused) { say = "Paused for game mode."; lead = "AI requests are refused until you turn it off."; }
-  else if (bad.length) say = bad.length === 1 ? bad[0] + " needs a look." : bad.length + " services need a look.";
-  else if (fails) say = "The security check found " + plural(fails, "problem", "problems") + ".";
+  else if (bad.length) {
+    say = bad.length === 1 ? bad[0] + " needs a look." : bad.length + " services need a look.";
+    lead = "Give " + (bad.length === 1 ? "it" : "them") + " a minute to come back. If that does not help, run: hobkeep up";
+  } else if (fails) { say = "The security check found " + plural(fails, "problem", "problems") + "."; lead = "The Security page says what to do."; }
   else if (!today) say = "All services are running.";
-  else say = "All good. " + (today.n ? plural(today.n, "attempt", "attempts") + " to get out, " + (today.n === 1 ? "refused." : "all refused.") : "Nothing tried to get out.");
-  if (!lead && today) lead = "What hobkeep’s services tried to reach on the internet in the last 24 hours" + (today.n ? ":" : ": nothing.");
+  else { lead = "All services are running."; say = "All good. " + (today.n ? plural(today.n, "attempt", "attempts") + " to get out, " + (today.n === 1 ? "refused." : "all refused.") : "Nothing tried to get out."); }
   if ($("state").textContent !== say) $("state").textContent = say; // read out only when it changes
   $("lead").textContent = lead;
   const state = !known || !up() || paused || bad.length || fails ? "warn" : "good";

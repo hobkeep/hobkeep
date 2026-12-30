@@ -17,8 +17,8 @@ pkg=github.com/hobkeep/hobkeep/internal/buildinfo
 ldflags="-s -w -buildid= -X $pkg.version=$tag -X $pkg.commit=$commit -X $pkg.date=$date"
 mkdir -p "$out"
 export CGO_ENABLED=0
-# Linux comes first: each hobkeep.exe carries the hash of the Linux binary
-# it puts in the WSL distro.
+# Linux comes first: each hobkeep.exe and macOS build carries the hash of
+# the Linux binary it uses (in the WSL distro, or in the containers).
 for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
 	os=${target%/*}
 	arch=${target#*/}
@@ -26,6 +26,10 @@ for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 d
 	flags=$ldflags
 	if [ "$os" = windows ]; then
 		ext=.exe
+	fi
+	# hobkeep.exe puts the Linux binary in the WSL distro; on a Mac it goes
+	# into the containers.
+	if [ "$os" = windows ] || [ "$os" = darwin ]; then
 		linux=$out/hobkeep-linux-$arch
 		sum=$( (sha256sum "$linux" 2>/dev/null || shasum -a 256 "$linux") | cut -d' ' -f1)
 		size=$(wc -c <"$linux" | tr -d ' ')

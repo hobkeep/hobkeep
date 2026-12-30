@@ -54,7 +54,11 @@ type Options struct {
 	// StartNative starts the model runtime on the host (macOS), once the
 	// stack is up and config/native.json is written. Required on macOS.
 	StartNative func(context.Context) error
-	Out         io.Writer
+	// LinuxExecutable, when Executable is empty, provides the Linux binary
+	// (macOS: a release downloads the one its pin names). It may record
+	// what it writes in m.
+	LinuxExecutable func(context.Context, home.Layout, *manifest.Manifest) (string, error)
+	Out             io.Writer
 	// Hardware detects the machine; nil means the real one.
 	Hardware func(context.Context) hardware.Report
 	// HealthTimeout bounds each wait for a service; zero means 5 minutes.
@@ -190,7 +194,16 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 		return nil, err
 	}
 
-	image, err := buildRuntimeImage(ctx, d, m, o.Executable)
+	exe := o.Executable
+	if exe == "" && o.LinuxExecutable != nil {
+		if exe, err = o.LinuxExecutable(ctx, l, m); err != nil {
+			return nil, err
+		}
+	}
+	if exe == "" {
+		return nil, errors.New("no hobkeep binary for the containers")
+	}
+	image, err := buildRuntimeImage(ctx, d, m, exe)
 	if err != nil {
 		return nil, err
 	}

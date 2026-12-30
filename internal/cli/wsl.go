@@ -385,3 +385,41 @@ func copyImage(src, dst string, size int64) error {
 	}
 	return o.Close()
 }
+
+// releaseLinuxBinary is the Linux hobkeep a release on macOS bakes into
+// the containers: the file its pin names, downloaded from the same release
+// into the private hobkeep folder and checked there. A copy that already
+// matches is used as it is.
+func releaseLinuxBinary(ctx context.Context, out io.Writer, l home.Layout, man *manifest.Manifest) (string, error) {
+	pin, pinned, err := linuxBinaryPin(runtime.GOARCH)
+	if err != nil {
+		return "", err
+	}
+	if !pinned {
+		return "", errors.New("this hobkeep is not a release build, so it does not know its Linux binary; pass --linux-binary FILE")
+	}
+	dir := filepath.Join(l.State, "linux")
+	if err := privateDir(man, dir); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, pin.File)
+	if sum, _, err := fileSHA256(path); err == nil && sum == pin.SHA256 {
+		return path, nil
+	}
+	_ = os.Remove(path)
+	if !man.Has(manifest.KindFile, path) {
+		if err := man.Record(manifest.KindFile, path, nil, func() error { return nil }); err != nil {
+			return "", err
+		}
+	}
+	if err := fetchAsset(ctx, out, l, dir, download.File{Name: pin.File, SHA256: pin.SHA256, Size: pin.Size}, ""); err != nil {
+		return "", err
+	}
+	if sum, _, err := fileSHA256(path); err != nil {
+		return "", err
+	} else if sum != pin.SHA256 {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("%s: SHA-256 %s does not match the pin %s", path, sum, pin.SHA256)
+	}
+	return path, nil
+}

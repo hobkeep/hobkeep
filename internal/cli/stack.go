@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/dockercli"
 	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/manifest"
 	"github.com/hobkeep/hobkeep/internal/stack"
 	"github.com/hobkeep/hobkeep/internal/storage"
 )
@@ -72,16 +72,18 @@ func newUpCmd(o *options) *cobra.Command {
 				if err != nil {
 					return err
 				}
+				var linuxExe func(context.Context, home.Layout, *manifest.Manifest) (string, error)
 				if runtime.GOOS == "darwin" {
-					// The containers run Linux.
-					if linuxBinary == "" {
-						return errors.New("on a Mac, --linux-binary must name hobkeep's linux/arm64 build for now")
-					}
+					// The containers run Linux: a release downloads the
+					// Linux build its pin names; a development build is told.
 					exe = linuxBinary
+					linuxExe = func(ctx context.Context, l home.Layout, m *manifest.Manifest) (string, error) {
+						return releaseLinuxBinary(ctx, cmd.ErrOrStderr(), l, m)
+					}
 				}
 				res, err = stack.Up(cmd.Context(), stack.Options{
 					Root: root, Port: port, Subnet: pfx, AdminEmail: email, Dashboards: dashboards,
-					Docker: d, Executable: exe, Out: cmd.ErrOrStderr(), StartNative: startNative(root),
+					Docker: d, Executable: exe, LinuxExecutable: linuxExe, Out: cmd.ErrOrStderr(), StartNative: startNative(root),
 				})
 				if err != nil {
 					return err
@@ -131,7 +133,7 @@ func newUpCmd(o *options) *cobra.Command {
 	cmd.Flags().BoolVar(&dash, "dashboards", false, "run Prometheus and Grafana too; remembered until --dashboards=false")
 	cmd.Flags().IntVar(&port, "port", stack.DefaultPort(), "loopback port for hobkeep-edge")
 	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open chat and the dashboard in the browser (also: "+EnvNoBrowser+"=1)")
-	cmd.Flags().StringVar(&linuxBinary, "linux-binary", "", "macOS: hobkeep's linux/arm64 build, for the containers")
+	cmd.Flags().StringVar(&linuxBinary, "linux-binary", "", "macOS, development builds: hobkeep's linux/arm64 build, for the containers (a release downloads its own)")
 	cmd.Flags().StringVar(&subnet, "subnet", stack.DefaultSubnet.String(), "IPv4 /24 for the internal network")
 	cmd.Flags().StringVar(&email, "admin-email", "admin@hobkeep.localhost", "Open WebUI admin login, used on first start")
 	return cmd

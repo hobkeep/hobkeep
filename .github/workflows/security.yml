@@ -86,7 +86,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go tool -modfile=tools/go.mod gitleaks git . --no-banner --redact --exit-code 1
+      # The history of the commit under test only. The checkout fetches
+      # every branch, and a check on main or a PR should not fail for
+      # another branch's commits; those are scanned when they are tested.
+      - run: go tool -modfile=tools/go.mod gitleaks git . --log-opts=HEAD --no-banner --redact --exit-code 1
       - name: gitleaks detects a planted hobkeep key
         run: |
           set -euo pipefail

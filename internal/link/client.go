@@ -31,6 +31,10 @@ type Client struct {
 	Runtime string // the model runtime, 127.0.0.1:PORT
 	Token   string
 	Log     *slog.Logger
+	// NotOffline, if set, is called when the edge refuses the link because
+	// its container has a way out (see edge's require_offline). It may
+	// close it; the link keeps trying.
+	NotOffline func()
 
 	down atomic.Bool // whether the log says that the link is down
 }
@@ -123,6 +127,9 @@ func (c *Client) handshake(conn net.Conn) error {
 		return err
 	}
 	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusServiceUnavailable && c.NotOffline != nil && resp.Header.Get(NotOfflineHeader) == "1" {
+		c.NotOffline()
+	}
 	if resp.StatusCode != http.StatusSwitchingProtocols || resp.Header.Get("Upgrade") != Protocol {
 		return fmt.Errorf("the edge answered %s", resp.Status)
 	}

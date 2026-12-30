@@ -28,6 +28,10 @@ const (
 	// Protocol is the HTTP upgrade's name.
 	Protocol = "hobkeep-link/1"
 
+	// NotOfflineHeader marks the edge's refusal while its container has a
+	// way out.
+	NotOfflineHeader = "Hobkeep-Not-Offline"
+
 	nonceHeader = "Hobkeep-Link-Nonce"
 	proofHeader = "Hobkeep-Link-Proof"
 	nonceSize   = 32

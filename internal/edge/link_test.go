@@ -210,3 +210,42 @@ func (f *fixture) waitLog(want string) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// The runtime's side hears when the edge refuses it for having a way out,
+// and gets through once that is closed.
+func TestLinkReportsNotOffline(t *testing.T) {
+	f := linkFixture(t)
+	f.srv.cfg.RequireOffline = true
+	f.srv.procNet = routes(t, v4Header+v4Default+v4Local, v6None)
+	tok := f.key(apikey.CreateOptions{Label: "a"})
+	told := make(chan struct{}, 64)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &link.Client{Edge: strings.TrimPrefix(f.url, "http://"), Host: adminHost, Runtime: strings.TrimPrefix(f.api.URL, "http://"), Token: linkToken,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), NotOffline: func() { told <- struct{}{} }}
+	done := make(chan struct{})
+	go func() { _ = c.Run(ctx); close(done) }()
+	select {
+	case <-told:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not told")
+	}
+	// The edge reads the file on every request: rewrite it in place.
+	writeFile(t, filepath.Join(f.srv.procNet, "route"), v4Header+v4Local)
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resp, err := f.chatReq(context.Background(), tok)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == 200 {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no request got through after the route went: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}

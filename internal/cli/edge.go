@@ -35,6 +35,11 @@ func newEdgeCmd() *cobra.Command {
 		},
 	}
 	serve.Flags().StringVar(&config, "config", "/etc/hobkeep/edge.json", "edge config file")
-	cmd.AddCommand(serve)
+	cmd.AddCommand(serve, &cobra.Command{
+		Use:   "isolate",
+		Short: "Delete the default routes of the edge's network namespace (runs in a helper that joins it)",
+		Args:  cobra.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return edge.Isolate() },
+	})
 	return cmd
 }

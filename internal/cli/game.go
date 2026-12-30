@@ -27,7 +27,9 @@ func newGameCmd(o *options) *cobra.Command {
 			"memory its models use. Until it is off again, chats and API requests are\n" +
 			"refused. They are never sent anywhere else.\n\n" +
 			"Name your games with hobkeep game add, and game mode follows them. On\n" +
-			"Windows, hobkeep up starts the watcher; on Linux, run hobkeep game watch.",
+			"Windows, hobkeep up starts the watcher; on a Mac, the models' own service\n" +
+			"watches (a newly added game counts within a minute); on Linux, run\n" +
+			"hobkeep game watch.",
 	}
 	cmd.AddCommand(newGameOnCmd(o), newGameOffCmd(o), newGameStatusCmd(o), newGameWatchCmd(o),
 		newGameListCmd(o, "add", "Turn game mode on while this program runs", func(n string) api.GameListRequest { return api.GameListRequest{Add: n} }),

@@ -34,7 +34,34 @@ type Supervisor struct {
 	// Isolate closes hobkeep-edge's way out; it runs when the edge says
 	// that it has one (after a container restart).
 	Isolate func(context.Context) error
-	Log     *slog.Logger
+	// Paused reports game mode: while it is true the runtime is stopped,
+	// so its models free the GPU and memory. Checked every PausePoll.
+	Paused func() bool
+	Log    *slog.Logger
+}
+
+// PausePoll is how often the supervisor checks for game mode.
+var PausePoll = time.Second
+
+func (s *Supervisor) paused() bool { return s.Paused != nil && s.Paused() }
+
+// waitUnpaused returns once game mode is off, or false when ctx ends.
+func (s *Supervisor) waitUnpaused(ctx context.Context) bool {
+	if !s.paused() {
+		return true
+	}
+	s.Log.Info("game mode is on; the model runtime stays stopped")
+	t := time.NewTicker(PausePoll)
+	defer t.Stop()
+	for s.paused() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-t.C:
+		}
+	}
+	s.Log.Info("game mode is off; starting the model runtime")
+	return true
 }
 
 // Run starts everything and keeps it running until ctx ends.
@@ -61,6 +88,9 @@ func (s *Supervisor) Run(ctx context.Context) error {
 
 	wait := time.Second
 	for {
+		if !s.waitUnpaused(ctx) {
+			return nil
+		}
 		started := time.Now()
 		if err := s.selfTest(ctx); err != nil {
 			return err // a sandbox that does not hold is not retried
@@ -68,12 +98,11 @@ func (s *Supervisor) Run(ctx context.Context) error {
 		p, err := rt.Start(ctx)
 		if err == nil {
 			s.Log.Info("model runtime started", "port", s.Port)
-			select {
-			case <-ctx.Done():
-				p.Stop()
+			if stop := s.watch(ctx, p); stop {
 				return nil
-			case <-p.Done():
-				s.Log.Warn("model runtime exited; restarting")
+			}
+			if s.paused() {
+				continue // stopped for game mode: not a crash
 			}
 		} else {
 			s.Log.Warn("model runtime did not start", "err", err)
@@ -164,4 +193,27 @@ func (s *Supervisor) prepare(ctx context.Context) (Runtime, error) {
 		return Runtime{}, err
 	}
 	return Runtime{Swap: filepath.Join(swap, pins["llama-swap"]), Profile: profPath, Config: cfgPath, Port: s.Port, Key: s.Key, Temp: tmp, Log: logf}, nil
+}
+
+// watch waits for the runtime to exit, ctx to end (true) or game mode to
+// start, in which case it stops the runtime.
+func (s *Supervisor) watch(ctx context.Context, p *Proc) bool {
+	t := time.NewTicker(PausePoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			p.Stop()
+			return true
+		case <-p.Done():
+			s.Log.Warn("model runtime exited; restarting")
+			return false
+		case <-t.C:
+			if s.paused() {
+				s.Log.Info("game mode is on; stopping the model runtime")
+				p.Stop()
+				return false
+			}
+		}
+	}
 }

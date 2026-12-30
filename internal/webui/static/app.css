@@ -1,7 +1,6 @@
-:root { color-scheme: light dark; --bg: #fff; --card: #fff; --side: #f3f4f6; --on: #e4e5ea; --soft: #edeef2; --text: #1c1d21; --dim: #55575f; --line: #e4e5ea; --edge: #c9cbd3; --accent: #3346c4; --bar: #3346c4; --none: #dadce3; --other: #8b8e9a; --good: #1a7f43; --warn: #9a5b00; --bad: #b3261e; --mark: #ffe69a; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #17181b; --card: #202226; --side: #1f2024; --on: #33353c; --soft: #2a2c32; --text: #ececf0; --dim: #a5a8b3; --line: #303238; --edge: #4a4d57; --accent: #a5b1ff; --bar: #7d8df5; --none: #3a3c44; --other: #777a86; --good: #6fcf97; --warn: #f2b75c; --bad: #ff8a80; --mark: #6b5314; }
-}
+/* One theme, on purpose: light, but softer than white, also when the
+   computer is in dark mode. */
+:root { color-scheme: light; --bg: #e9ebef; --card: #f4f5f7; --side: #dee1e7; --on: #cbd0da; --soft: #dadde4; --text: #2a2d35; --dim: #4d525e; --line: #d0d4dc; --edge: #a3a9b6; --accent: #3143b5; --bar: #4a5bc9; --none: #c6cad4; --other: #7d8290; --good: #17653a; --warn: #7a4800; --bad: #a3221b; --mark: #f0d588; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

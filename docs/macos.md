@@ -104,3 +104,7 @@ real Mac before each release.
 - Docker Desktop runs containers as root inside its Linux VM. `doctor` reports that as a warning, since an escape reaches the VM and the folders it shares from the Mac.
 - `hobkeep down` stops the LaunchAgent first, then the containers. `hobkeep up` starts it again.
 - `hobkeep uninstall` stops and removes the LaunchAgent before anything else (it is recorded in the manifest as `service io.hobkeep.native`), and removes one the manifest lost track of.
+
+## The Linux build in the containers
+
+hobkeep-edge, hobkeep-dns and the isolate helper run hobkeep itself, built for Linux. A macOS release carries the SHA-256 and size of the Linux binary from the same release, set at build time by `scripts/release/build.sh`, the same way hobkeep.exe pins the binary it puts in the WSL distro. `hobkeep up` downloads that file from the release into `state/linux` in the private hobkeep folder, checks it there, and reuses a copy that still matches. A development build has no pin and needs `--linux-binary FILE`.

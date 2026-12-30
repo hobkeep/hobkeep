@@ -452,3 +452,62 @@ func TestForwardedCommandsExist(t *testing.T) {
 		}
 	}
 }
+
+// A macOS release downloads the Linux binary its pin names into the private
+// folder, uses a matching copy as it is, and refuses one that does not match.
+func TestReleaseLinuxBinary(t *testing.T) {
+	data := []byte("the linux hobkeep stand-in")
+	sum := sha256.Sum256(data)
+	pin := wsl.BinaryPin{File: "hobkeep-linux-arm64", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
+	gets := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Host == "github.com" {
+			http.Redirect(w, r, "https://release-assets.githubusercontent.com/asset", http.StatusFound)
+			return
+		}
+		gets++
+		_, _ = w.Write(data)
+	}))
+	t.Cleanup(srv.Close)
+	c := srv.Client()
+	tr := c.Transport.(*http.Transport).Clone()
+	addr := srv.Listener.Addr().String()
+	tr.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	tr.TLSClientConfig.ServerName = "example.com"
+	c.Transport = tr
+	oldC, oldV, oldLinux := releaseClient, releaseVersion, linuxBinaryPin
+	releaseClient = c
+	t.Cleanup(func() { releaseClient, releaseVersion, linuxBinaryPin = oldC, oldV, oldLinux })
+
+	l, m, err := install.PrepareHome(filepath.Join(t.TempDir(), "hobkeep"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	ctx := context.Background()
+
+	linuxBinaryPin = func(string) (wsl.BinaryPin, bool, error) { return wsl.BinaryPin{}, false, nil }
+	if _, err := releaseLinuxBinary(ctx, io.Discard, l, m); err == nil || !strings.Contains(err.Error(), "--linux-binary") {
+		t.Fatalf("dev build: %v", err)
+	}
+	linuxBinaryPin = func(string) (wsl.BinaryPin, bool, error) { return pin, true, nil }
+	releaseVersion = func() string { return "v0.1.0" }
+	p, err := releaseLinuxBinary(ctx, io.Discard, l, m)
+	if err != nil || filepath.Dir(p) != filepath.Join(l.State, "linux") {
+		t.Fatalf("%s %v", p, err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != string(data) || gets != 1 {
+		t.Fatalf("file %q after %d downloads", b, gets)
+	}
+	if _, err := releaseLinuxBinary(ctx, io.Discard, l, m); err != nil || gets != 1 {
+		t.Fatalf("a matching copy was downloaded again: %v, %d", err, gets)
+	}
+	// A copy that changed is replaced; a download that does not match is refused.
+	_ = os.WriteFile(p, []byte("swapped"), 0o600)
+	data = []byte("the linux hobkeep stand-iN")
+	if _, err := releaseLinuxBinary(ctx, io.Discard, l, m); err == nil {
+		t.Fatal("a download that does not match the pin was used")
+	}
+}

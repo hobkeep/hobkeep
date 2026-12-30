@@ -22,6 +22,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/download"
 	"github.com/hobkeep/hobkeep/internal/edge"
 	"github.com/hobkeep/hobkeep/internal/egress"
+	"github.com/hobkeep/hobkeep/internal/game"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/native"
 	"github.com/hobkeep/hobkeep/internal/secrets"
@@ -49,6 +50,10 @@ func nativeServeCmds() []*cobra.Command {
 
 func nativeServe(ctx context.Context, root string) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// The game watcher below reaches the stack like the CLI does.
+	if err := os.Setenv(home.EnvHome, root); err != nil {
+		return err
+	}
 	l := home.At(root)
 	nc, err := stack.ReadNative(l)
 	if err != nil {
@@ -108,9 +113,31 @@ func nativeServe(ctx context.Context, root string) error {
 		EdgeHost:  fmt.Sprintf("%s.%s:%d", edge.SubAdmin, edge.DefaultDomain, nc.EdgePort),
 		LinkToken: tok,
 		Isolate:   func(ctx context.Context) error { return stack.IsolateEdge(ctx, d, nc.Image) },
-		Log:       log,
+		// A pause record that cannot be read counts as on: the GPU may be
+		// meant to be free.
+		Paused: func() bool { p, err := stack.Paused(root); return err != nil || p != nil },
+		Log:    log,
 	}
+	// On a Mac this service is always running, so it also follows the
+	// games named with hobkeep game add.
+	go watchGames(ctx, log)
 	return sup.Run(ctx)
+}
+
+func watchGames(ctx context.Context, log *slog.Logger) {
+	w := &game.Watcher{Control: cliControl{&options{}}, Processes: game.Processes, Log: func(f string, a ...any) {
+		log.Info("game mode: " + fmt.Sprintf(f, a...))
+	}}
+	for {
+		if err := w.Run(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("game watcher stopped; starting it again", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 }
 
 // startNative is stack.Options.StartNative on a Mac.

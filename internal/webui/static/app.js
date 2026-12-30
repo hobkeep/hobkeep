@@ -25,6 +25,11 @@ function el(tag, text, cls) {
   if (cls) e.className = cls;
   return e;
 }
+function icon(name) {
+  const s = svg("svg", { class: "icon", "aria-hidden": "true" });
+  s.append(svg("use", { href: "#i-" + name }));
+  return s;
+}
 function list(id, items, empty) {
   $(id).replaceChildren(...(items.length ? items : [el("li", empty)]));
 }
@@ -70,10 +75,12 @@ async function refresh() {
     throw e;
   }
   paused = game.paused;
-  $("game-state").textContent = paused ? "On" + (game.reason ? " for " + game.reason : "") + "." : "Off.";
-  $("game").textContent = paused ? "Turn off" : "Turn on";
+  $("game-state").textContent = paused ? "On" + (game.reason ? " for " + game.reason : "") : "Off";
+  $("game").setAttribute("aria-checked", String(paused));
+  $("tile-game").dataset.state = paused ? "warn" : "";
   $("rows").hidden = false;
-  $("services-title").hidden = !services.length;
+  $("services-panel").hidden = !services.length;
+  $("more").hidden = false;
   $("services").replaceChildren(...[...services].sort((a, b) => fine(a) - fine(b) || (a.service < b.service ? -1 : 1)).map((s) => {
     const tr = el("tr"), name = el("td", short(s.service)), state = el("td");
     if (about[short(s.service)]) name.append(el("small", about[short(s.service)]));
@@ -85,7 +92,7 @@ async function refresh() {
   const grafana = services.some((s) => s.service === "hobkeep-grafana" && s.state === "running");
   $("webui-row").hidden = !port;
   $("charts").hidden = !port || !grafana;
-  $("charts-hint").hidden = grafana;
+  $("charts-hint").hidden = $("charts-copy").hidden = grafana;
   if (port) {
     $("webui").href = "http://chat.hobkeep.localhost:" + port[1] + "/";
     $("charts").href = "http://dash.hobkeep.localhost:" + port[1] + "/";
@@ -109,12 +116,19 @@ function headline() {
   if (!lead && today) lead = "What hobkeep’s services tried to reach on the internet in the last 24 hours" + (today.n ? ":" : ": nothing.");
   if ($("state").textContent !== say) $("state").textContent = say; // read out only when it changes
   $("lead").textContent = lead;
+  const state = !known || !services.length || paused || bad.length || fails ? "warn" : "good";
+  $("state-icon").hidden = false;
+  $("state-icon").className = state;
+  $("state-icon").replaceChildren(icon(state));
 }
 
 async function loadModels() {
   const m = await json("/v1/models");
   const known = new Map((m.catalog || []).flatMap((c) => (c.files || []).map((f) => [f.name, c])));
+  for (const [file, c] of known) catalogNames.set(file.replace(/\.gguf$/, ""), c.name);
   $("row-models").textContent = m.installed.length ? m.installed.length + " installed" : "None yet";
+  $("row-models-names").textContent = m.installed.map((f) => modelName(f.replace(/\.gguf$/, ""))).join(", ");
+  if (!live.size) drawChat();
   list("models", m.installed.map((file) => {
     const c = known.get(file), li = el("li", c ? c.name : file);
     if (c) li.append(el("small", [(c.tasks || []).join(" and "), disk(c.files.reduce((n, f) => n + f.size, 0)), file].filter(Boolean).join(" · ")));
@@ -127,8 +141,11 @@ async function loadStorage() {
   $("disk-note").textContent = s.error || "";
   $("disk").hidden = !total;
   const over = total && (total - v.free_bytes) / total > 0.8; // storage.WarnAbove
-  $("row-disk").textContent = total ? disk(v.free_bytes) + " free" + (over ? ", the drive is over 80% full" : "") : "Not known";
-  $("row-disk").className = over ? "warn" : "";
+  $("row-disk").textContent = total ? disk(v.free_bytes) + " free" : "Not known";
+  $("tile-disk").dataset.state = over ? "warn" : "";
+  $("row-disk-bar").hidden = !total;
+  $("row-disk-note").textContent = !total ? "" : over ? "The drive is over 80% full" : "of " + disk(total);
+  if (total) $("row-disk-bar").firstElementChild.style.width = 100 * (total - v.free_bytes) / total + "%";
   if (!total) return;
   const used = total - v.free_bytes, models = Math.min(s.installed_bytes, used);
   const full = Math.floor(100 * used / total);
@@ -279,7 +296,7 @@ function drawChart() {
     root.append(svg("line", { class: "grid", x1: left, x2: W, y1: y(v), y2: y(v) }),
       svg("text", { x: left - 8, y: y(v) + 4, "text-anchor": "end" }, v.toLocaleString()));
   }
-  const every = Math.ceil((eg.days === 1 ? 48 : 56) / band);
+  const every = Math.ceil((eg.days === 1 ? 84 : 60) / band);
   eg.totals.forEach((t, i) => {
     const g = svg("g", { class: "slot" + (i === eg.picked ? " chosen" : "") }), x = left + i * band;
     if (t.n) {
@@ -414,6 +431,9 @@ function drawDoctor() {
   }));
   const look = count("fail") + count("warn");
   $("row-doctor").textContent = look ? look + " to look at" : count("skip") ? "Passed, " + count("skip") + " not checked" : "Passed";
+  $("row-doctor-note").textContent = $("doctor-time").textContent;
+  $("tile-doctor").dataset.state = count("fail") ? "bad" : look ? "warn" : "good";
+  $("doctor").hidden = false;
   headline();
   const order = Object.keys(words);
   const rows = doc.results.filter((x) => !doc.show || x.status === doc.show).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
@@ -432,7 +452,7 @@ function ended() {
   sessionStorage.removeItem("token");
   show("status");
   for (const c of live.values()) c.abort.abort();
-  $("side").hidden = $("today").hidden = $("rows").hidden = $("tip").hidden = $("services-title").hidden = true;
+  $("side").hidden = $("today").hidden = $("rows").hidden = $("tip").hidden = $("services-panel").hidden = $("more").hidden = $("state-icon").hidden = true;
   $("services").replaceChildren();
   problems.clear();
   $("state").textContent = "Not connected";
@@ -537,6 +557,7 @@ async function start() {
   $("side").hidden = false;
   wire();
   wireChat();
+  $("charts-copy").append(copyButton(() => "hobkeep up --dashboards", "Copy the command"));
   const view = sessionStorage.getItem("view");
   show($("view-" + view) ? view : "status");
   await tick();

@@ -41,6 +41,9 @@ func TestBrowserOpenerOnlyForAPersonAtADesktop(t *testing.T) {
 
 // The one-time link goes in a private page, never on the command line.
 func TestOpenPageKeepsTheSecretOffTheCommandLine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in opener is a shell script; hobkeep opens no browser on Windows")
+	}
 	dir := t.TempDir()
 	args := filepath.Join(dir, "args")
 	opener := filepath.Join(dir, "opener")

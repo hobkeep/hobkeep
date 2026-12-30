@@ -226,6 +226,11 @@ jobs:
           # toolkit and a stand-in driver.
           - name: WSL GPU
             gpu: "1"
+          # An AMD GPU as Linux shows it, with a stand-in render node: the
+          # udev rule's access only works through rootless Docker, which
+          # passes the host's node in rather than making a copy.
+          - name: AMD GPU
+            gpu: amd
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -257,6 +262,11 @@ jobs:
       - name: Install the stand-in WSL GPU
         if: matrix.gpu == '1'
         run: sudo sh scripts/ci/wsl-gpu/setup.sh
+      - name: Install the stand-in AMD GPU
+        if: matrix.gpu == 'amd'
+        run: |
+          command -v setfacl || { sudo apt-get update -q && sudo apt-get install -yq acl; }
+          sudo sh internal/stack/testdata/fake-amd.sh
       - name: Run the service user test
         env:
           HOBKEEP_FAKE_GPU: ${{ matrix.gpu }}

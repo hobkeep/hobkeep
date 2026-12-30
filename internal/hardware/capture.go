@@ -45,7 +45,7 @@ func probesFor(goos string, wsl bool) []Probe {
 	return nil
 }
 
-var sysfsGPUFiles = []string{"vendor", "device", "class", "mem_info_vram_total", "mem_info_vram_used"}
+var sysfsGPUFiles = []string{"vendor", "device", "class", "uevent", "mem_info_vram_total", "mem_info_vram_used"}
 
 // Capture writes the raw output of every probe and file Detect reads into
 // dir, scrubbed of identifiers, so it can be replayed as a test fixture or
@@ -76,6 +76,14 @@ func Capture(ctx context.Context, src Sources, dir string) ([]string, error) {
 				if drmCard.MatchString(c.Name()) {
 					for _, f := range sysfsGPUFiles {
 						files = append(files, path.Join("sys/class/drm", c.Name(), "device", f))
+					}
+					drm := path.Join("sys/class/drm", c.Name(), "device", "drm")
+					if nodes, err := fs.ReadDir(src.FS, drm); err == nil {
+						for _, n := range nodes {
+							if drmRender.MatchString(n.Name()) {
+								files = append(files, path.Join(drm, n.Name(), "dev"))
+							}
+						}
 					}
 				}
 			}

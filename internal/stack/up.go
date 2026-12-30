@@ -222,6 +222,7 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	}
 	hw := detect(ctx)
 	gpu := ""
+	var pick gpuPick
 	if native {
 		// llama.cpp puts every layer it can on the Mac's GPU by itself.
 		gpu = "Apple GPU (Metal)"
@@ -229,8 +230,9 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 			gpu = g.Model + " (Metal)"
 		}
 	} else {
-		gpu = pickGPU(ctx, d, out, hw)
-		models, err = tune(out, o.Root, hw, gpu != "", models)
+		pick = pickGPU(ctx, d, out, hw, image, user)
+		gpu = pick.Name
+		models, err = tune(out, o.Root, hw, pick.Vendor, models)
 		if err != nil {
 			return nil, err
 		}
@@ -253,7 +255,7 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 	for _, mo := range models {
 		res.Models = append(res.Models, mo.Name)
 	}
-	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, NVIDIA: gpu != "" && !native, Native: native, Dashboards: set.Dashboards, AdminEmail: o.AdminEmail}
+	p := Params{Layout: l, Lock: lock, RuntimeImage: image, User: user, Subnet: o.Subnet, Port: o.Port, Models: models, NVIDIA: pick.Vendor == hardware.VendorNVIDIA, RenderNodes: pick.RenderNodes, Native: native, Dashboards: set.Dashboards, AdminEmail: o.AdminEmail}
 
 	secretKey, err := st.Read(secrets.WebUISecretKey)
 	if err != nil {

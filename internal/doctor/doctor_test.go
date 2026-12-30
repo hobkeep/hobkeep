@@ -101,6 +101,17 @@ func TestCheckContainersAllowsTheGPUOnTheRuntime(t *testing.T) {
 	}
 }
 
+func TestCheckContainersAMD(t *testing.T) {
+	cs := stackContainers(t, func(n string, m map[string]any) {
+		if n == stack.ServiceRuntime {
+			m["HostConfig"].(map[string]any)["Devices"] = []map[string]string{{"PathOnHost": "/dev/dri/renderD128", "PathInContainer": "/dev/dri/renderD128", "CgroupPermissions": "rw"}}
+		}
+	})
+	if r := byID(CheckContainers(cs, true))["containers"]; r.Status != Pass {
+		t.Fatalf("%+v", r)
+	}
+}
+
 func TestCheckContainersBad(t *testing.T) {
 	hc := func(n string, m map[string]any) map[string]any { return m["HostConfig"].(map[string]any) }
 	for _, tc := range []struct {
@@ -120,6 +131,26 @@ func TestCheckContainersBad(t *testing.T) {
 		}},
 		{"host device", "containers", "host device /dev/kvm", true, func(n string, m map[string]any) {
 			hc(n, m)["Devices"] = []map[string]string{{"PathOnHost": "/dev/kvm"}}
+		}},
+		{"render node elsewhere", "containers", "open-webui: has host device /dev/dri/renderD128", true, func(n string, m map[string]any) {
+			if n == stack.ServiceWebUI {
+				hc(n, m)["Devices"] = []map[string]string{{"PathOnHost": "/dev/dri/renderD128", "PathInContainer": "/dev/dri/renderD128", "CgroupPermissions": "rw"}}
+			}
+		}},
+		{"card node on the runtime", "containers", "host device /dev/dri/card0", true, func(n string, m map[string]any) {
+			if n == stack.ServiceRuntime {
+				hc(n, m)["Devices"] = []map[string]string{{"PathOnHost": "/dev/dri/card0", "PathInContainer": "/dev/dri/card0", "CgroupPermissions": "rw"}}
+			}
+		}},
+		{"render node with mknod", "containers", "host device /dev/dri/renderD128", true, func(n string, m map[string]any) {
+			if n == stack.ServiceRuntime {
+				hc(n, m)["Devices"] = []map[string]string{{"PathOnHost": "/dev/dri/renderD128", "PathInContainer": "/dev/dri/renderD128", "CgroupPermissions": "rwm"}}
+			}
+		}},
+		{"render node moved", "containers", "host device /dev/dri/renderD128", true, func(n string, m map[string]any) {
+			if n == stack.ServiceRuntime {
+				hc(n, m)["Devices"] = []map[string]string{{"PathOnHost": "/dev/dri/renderD128", "PathInContainer": "/dev/kvm", "CgroupPermissions": "rw"}}
+			}
 		}},
 		{"GPU on the web UI", "containers", "open-webui: has device cdi", true, func(n string, m map[string]any) {
 			if n == stack.ServiceWebUI {

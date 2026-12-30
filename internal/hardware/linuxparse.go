@@ -271,7 +271,46 @@ func skipMount(m string) bool {
 	return false
 }
 
-var drmCard = regexp.MustCompile(`^card[0-9]+$`)
+var (
+	drmCard   = regexp.MustCompile(`^card[0-9]+$`)
+	drmRender = regexp.MustCompile(`^renderD(12[89]|1[3-9][0-9]|2[0-5][0-9])$`)
+	// render nodes are DRM's major 226, minors 128 to 255.
+	drmRenderDev = regexp.MustCompile(`^226:(12[89]|1[3-9][0-9]|2[0-5][0-9])$`)
+	driverName   = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
+)
+
+// ueventDriver is the kernel driver named in a device's uevent file.
+func ueventDriver(uevent string) string {
+	for _, l := range strings.Split(uevent, "\n") {
+		if v, ok := strings.CutPrefix(l, "DRIVER="); ok && driverName.MatchString(v) {
+			return v
+		}
+	}
+	return ""
+}
+
+// renderNode finds the render node of a DRM card: its device/drm folder
+// lists it, and its dev file must say it is one (major 226, minor 128+).
+func renderNode(fsys fs.FS, dev string) string {
+	entries, err := fs.ReadDir(fsys, path.Join(dev, "drm"))
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if !drmRender.MatchString(e.Name()) {
+			continue
+		}
+		b, err := fs.ReadFile(fsys, path.Join(dev, "drm", e.Name(), "dev"))
+		if err != nil || len(b) > 16 {
+			continue
+		}
+		minor := strings.TrimPrefix(e.Name(), "renderD")
+		if m := drmRenderDev.FindStringSubmatch(strings.TrimSpace(string(b))); m != nil && m[1] == minor {
+			return "/dev/dri/" + e.Name()
+		}
+	}
+	return ""
+}
 
 // sysfsGPUs lists display controllers from /sys/class/drm. It sees GPUs
 // even when no driver tooling is installed, which is how hobkeep can say
@@ -300,7 +339,7 @@ func sysfsGPUs(fsys fs.FS) []GPU {
 		if class := read("class"); class != "" && !strings.HasPrefix(class, "0x03") {
 			continue // not a display controller
 		}
-		g := GPU{Model: "device " + read("device")}
+		g := GPU{Model: "device " + read("device"), Driver: ueventDriver(read("uevent"))}
 		switch read("vendor") {
 		case "0x10de":
 			g.Vendor = VendorNVIDIA
@@ -313,6 +352,7 @@ func sysfsGPUs(fsys fs.FS) []GPU {
 			if used, err := strconv.ParseUint(read("mem_info_vram_used"), 10, 64); err == nil && used <= g.MemoryBytes {
 				g.FreeMemoryBytes = g.MemoryBytes - used
 			}
+			g.RenderNode = renderNode(fsys, dev)
 		case "0x8086":
 			g.Vendor = VendorIntel
 			g.Model = "Intel GPU (" + g.Model + ")"

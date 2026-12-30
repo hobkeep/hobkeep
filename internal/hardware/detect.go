@@ -160,9 +160,9 @@ func (d *detector) mergeSysfsGPUs(found []GPU) {
 			g.Model = "NVIDIA GPU (" + g.Model + ")"
 			g.Reason = "NVIDIA driver not installed (nvidia-smi not found)"
 		case VendorAMD:
-			g.Reason = "AMD GPUs are not supported yet; models will run on the CPU"
+			g.Usable, g.Reason = amdUsable(g, d.src.GOARCH)
 		case VendorIntel:
-			g.Reason = "integrated GPU; models will run on the CPU"
+			g.Reason = "Intel GPUs are not supported yet; models will run on the CPU"
 		}
 		d.r.GPUs = append(d.r.GPUs, g)
 	}
@@ -265,6 +265,24 @@ func (d *detector) windows() {
 		}
 		d.r.GPUs = append(d.r.GPUs, others...)
 	}
+}
+
+// amdUsable says whether the stack can run models on an AMD GPU on Linux:
+// through Vulkan, which needs the amdgpu driver, a render node, a known
+// amount of VRAM, and an x86-64 machine (the Vulkan runtime image is amd64
+// only). Experimental: not yet run on a real card.
+func amdUsable(g GPU, arch string) (bool, string) {
+	switch {
+	case g.Driver != "amdgpu":
+		return false, "the amdgpu driver is not loaded; models will run on the CPU"
+	case g.RenderNode == "":
+		return false, "no render node in /dev/dri; models will run on the CPU"
+	case g.MemoryBytes == 0:
+		return false, "the driver does not report its VRAM; models will run on the CPU"
+	case arch != "amd64":
+		return false, "the Vulkan runtime image is x86-64 only; models will run on the CPU"
+	}
+	return true, ""
 }
 
 // gpuNotes flags driver/toolkit mismatches hobkeep already knows about.

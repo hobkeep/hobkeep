@@ -40,6 +40,8 @@ type stackDeps struct {
 
 	// busy serialises up and down: one at a time, a second gets 409.
 	busy sync.Mutex
+	// chatKey guards the making of the chat page's key.
+	chatKey sync.Mutex
 	// games serialises changes to the list of games.
 	games sync.Mutex
 	// pulling serialises model downloads.
@@ -118,6 +120,8 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.PathEgress, s.handleEgress)
 	mux.HandleFunc("GET "+api.PathLogs, s.handleLogs)
 	mux.HandleFunc("GET "+api.PathDoctor, s.handleDoctor)
+	mux.HandleFunc("GET "+api.PathChatModels, s.handleChatModels)
+	mux.HandleFunc("POST "+api.PathChat, s.handleChat)
 	mux.HandleFunc("GET "+api.PathStorage, s.handleStorage)
 	mux.HandleFunc("POST "+api.PathStorageModelsDir, s.handleStorageModelsDir)
 	mux.HandleFunc("GET "+api.PathGame, s.handleGame)
@@ -135,6 +139,10 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 // decodeBody reads one JSON object of at most api.MaxRequestBytes with no
 // unknown fields. An empty body decodes to the zero value.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	return decodeBodyMax(w, r, v, api.MaxRequestBytes)
+}
+
+func decodeBodyMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if r.ContentLength != 0 {
 		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mt != "application/json" {
@@ -142,7 +150,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 			return false
 		}
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, api.MaxRequestBytes))
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		writeJSON(w, http.StatusRequestEntityTooLarge, api.ErrorResponse{Error: "request body too large"})
 		return false

@@ -136,6 +136,16 @@ for c in hobkeep-dns hobkeep-edge llama-swap open-webui; do
 done
 if asvc docker exec open-webui curl -sS -m 5 -o /dev/null https://example.com/ 2>/dev/null; then fail "open-webui reached the internet"; fi
 
+step "the dashboard's chat page: the engine's own key, a streamed answer"
+page() { sg hobkeep -c "curl -sS -N -m 300 --unix-socket /run/hobkeep/engine.sock -H 'Content-Type: application/json' $*"; }
+page http://hobkeep/v1/chat/models | tee /dev/stderr | grep -q "\"$model\"" || fail "the chat page has no models"
+echo "{\"model\":\"$model\",\"messages\":[{\"role\":\"user\",\"content\":\"Once upon a time\"}]}" >/tmp/hobkeep-page.json
+page -o /tmp/hobkeep-stream -d @/tmp/hobkeep-page.json http://hobkeep/v1/chat
+head -c 600 /tmp/hobkeep-stream; echo
+[ "$(grep -c '"delta"' /tmp/hobkeep-stream)" -gt 2 ] || fail "the chat page's answer did not stream"
+grep -q '^data: \[DONE\]' /tmp/hobkeep-stream || fail "the chat page's answer has no end"
+hk keys list | grep hobkeep-chat || fail "no key for the chat page"
+
 step "game mode stops the runtime, refuses requests, and resumes"
 ask() {
   curl -sS -m 300 -o /tmp/hobkeep-answer -w '%{http_code}' -H "Host: api.hobkeep.localhost:$port" -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
@@ -145,6 +155,7 @@ hk game on --reason cs2.exe
 [ "$(asvc docker inspect -f '{{.State.Running}}' llama-swap)" = false ] || fail "the runtime still runs in game mode"
 ! pgrep -f llama-server >/dev/null || fail "a model is still loaded in game mode"
 code=$(ask); [ "$code" = 503 ] || fail "request in game mode: $code"
+page -d @/tmp/hobkeep-page.json http://hobkeep/v1/chat | tee /dev/stderr | grep -qi "game" || fail "the chat page does not say that game mode is on"
 hk status | grep "Game mode is on" | grep -q cs2.exe || fail "status does not show game mode"
 if hk up --port "$port"; then fail "up ended game mode"; fi
 hk game off

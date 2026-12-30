@@ -15,13 +15,16 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/api"
+	"github.com/hobkeep/hobkeep/internal/chats"
 )
 
 //go:embed static
@@ -44,11 +47,14 @@ var allowed = map[string]bool{
 	"GET " + api.PathGame:        true,
 	"POST " + api.PathGamePause:  true,
 	"POST " + api.PathGameResume: true,
+	"GET " + api.PathChatModels:  true,
+	"POST " + api.PathChat:       true,
 }
 
 var files = map[string]struct{ name, kind string }{
 	"/":         {"index.html", "text/html; charset=utf-8"},
 	"/app.js":   {"app.js", "text/javascript; charset=utf-8"},
+	"/chat.js":  {"chat.js", "text/javascript; charset=utf-8"},
 	"/app.css":  {"app.css", "text/css; charset=utf-8"},
 	"/icon.svg": {"icon.svg", "image/svg+xml"},
 }
@@ -57,6 +63,7 @@ var files = map[string]struct{ name, kind string }{
 type Handler struct {
 	host   string // the only Host header accepted
 	engine http.Handler
+	chats  *chats.Store
 	token  string
 	now    func() time.Time
 
@@ -66,8 +73,10 @@ type Handler struct {
 }
 
 // New returns a handler for the address host, such as "127.0.0.1:40123".
-func New(host string, engine http.Handler) *Handler {
-	h := &Handler{host: host, engine: engine, token: secret(), code: secret(), now: time.Now}
+// Conversations are kept in store, with the rights of the person who ran
+// hobkeep ui: the engine and its other users never see them.
+func New(host string, engine http.Handler, store *chats.Store) *Handler {
+	h := &Handler{host: host, engine: engine, chats: store, token: secret(), code: secret(), now: time.Now}
 	h.expires = h.now().Add(codeLife)
 	return h
 }
@@ -125,14 +134,63 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "open the link that hobkeep ui printed")
 		return
 	}
+	if r.URL.Path == "/chats" || strings.HasPrefix(r.URL.Path, "/chats/") {
+		h.serveChats(w, r)
+		return
+	}
 	if !allowed[r.Method+" "+r.URL.Path] || r.URL.RawPath != "" {
 		fail(w, http.StatusNotFound, "not found")
 		return
 	}
 	r.Header.Del("Authorization")
 	r.Header.Del("Cookie")
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	limit := int64(4 << 10)
+	if r.URL.Path == api.PathChat {
+		limit = api.MaxChatBytes
+		// The server's read deadline would end a long answer.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	h.engine.ServeHTTP(w, r)
+}
+
+// serveChats lists, reads, saves and deletes conversations.
+func (h *Handler) serveChats(w http.ResponseWriter, r *http.Request) {
+	id, one := strings.CutPrefix(r.URL.Path, "/chats/")
+	var v any = struct{}{}
+	var err error
+	switch {
+	case !one && r.Method == http.MethodGet:
+		v, err = h.chats.List()
+	case !one && r.Method == http.MethodDelete:
+		err = h.chats.DeleteAll()
+	case one && r.Method == http.MethodGet:
+		v, err = h.chats.Get(id)
+	case one && r.Method == http.MethodPut:
+		var c chats.Chat
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, chats.MaxBytes))
+		dec.DisallowUnknownFields()
+		if derr := dec.Decode(&c); derr != nil {
+			fail(w, http.StatusBadRequest, "this chat could not be saved: "+derr.Error())
+			return
+		}
+		err = h.chats.Put(id, c)
+	case one && r.Method == http.MethodDelete:
+		err = h.chats.Delete(id)
+	default:
+		fail(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		fail(w, http.StatusNotFound, "this chat no longer exists")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // session trades the code in the link for the token, once.

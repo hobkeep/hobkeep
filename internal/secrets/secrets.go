@@ -43,6 +43,9 @@ const (
 	// token, whose hash is in the edge key store). It is written by
 	// `hobkeep up`, not generated here.
 	WebUIAPIKey = "webui-api-key" // #nosec G101 -- a file name, not a credential
+	// ChatAPIKey is the per-app key of the dashboard's chat page. Only the
+	// engine holds it; the browser never sees it.
+	ChatAPIKey = "chat-api-key" // #nosec G101 -- a file name, not a credential
 )
 
 // Stack lists the secrets `hobkeep up` needs.

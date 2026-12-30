@@ -380,26 +380,85 @@ func writeSecretFile(m *manifest.Manifest, path, content string) error {
 
 // ensureWebUIKey creates Open WebUI's per-app key on first run.
 func ensureWebUIKey(m *manifest.Manifest, l home.Layout, st *secrets.Store) (string, error) {
-	if v, err := st.Read(secrets.WebUIAPIKey); err == nil {
+	return ensureAppKey(m, l, st, secrets.WebUIAPIKey, apikey.CreateOptions{Label: "open-webui", RatePerMin: 600})
+}
+
+const chatKeyLabel = "hobkeep-chat"
+
+// ReadChatKey returns the chat page's per-app key, or "" if there is none
+// that works.
+func ReadChatKey(root string) string {
+	l := home.At(root)
+	st, err := secrets.Open(l)
+	if err != nil {
+		return ""
+	}
+	v, err := st.Read(secrets.ChatAPIKey)
+	if err != nil {
+		return ""
+	}
+	tok, err := apikey.Parse(v)
+	if err != nil {
+		return ""
+	}
+	recs, err := apikey.NewStore(l.EdgeKeys()).List()
+	if err != nil {
+		return ""
+	}
+	for _, r := range recs {
+		if r.ID == tok.ID && r.Active(time.Now()) {
+			return v
+		}
+	}
+	return ""
+}
+
+// CreateChatKey replaces the chat page's per-app key. It may only chat and
+// list models. The caller keeps up and down from running meanwhile.
+func CreateChatKey(root string) (string, error) {
+	l := home.At(root)
+	st, err := secrets.Open(l)
+	if err != nil {
+		return "", err
+	}
+	m, err := manifest.Open(l.Manifest)
+	if err != nil {
+		return "", err
+	}
+	defer m.Close()
+	return replaceAppKey(m, l, st, secrets.ChatAPIKey, apikey.CreateOptions{Label: chatKeyLabel, Routes: []apikey.Route{apikey.RouteChat, apikey.RouteModels}})
+}
+
+// ensureAppKey returns the per-app key in the secret file name, and creates
+// it on first use.
+func ensureAppKey(m *manifest.Manifest, l home.Layout, st *secrets.Store, name string, o apikey.CreateOptions) (string, error) {
+	if v, err := st.Read(name); err == nil {
 		if _, perr := apikey.Parse(v); perr == nil {
 			return v, nil
 		}
 	}
+	return replaceAppKey(m, l, st, name, o)
+}
+
+func replaceAppKey(m *manifest.Manifest, l home.Layout, st *secrets.Store, name string, o apikey.CreateOptions) (string, error) {
 	store := apikey.NewStore(l.EdgeKeys())
 	if recs, err := store.List(); err == nil {
 		for _, r := range recs {
-			if r.Label == "open-webui" && r.Active(time.Now()) {
+			if r.Label == o.Label && r.Active(time.Now()) {
 				if _, err := store.Revoke(r.ID); err != nil {
 					return "", err
 				}
 			}
 		}
 	}
-	tok, _, err := store.Create(apikey.CreateOptions{Label: "open-webui", RatePerMin: 600})
+	tok, _, err := store.Create(o)
 	if err != nil {
 		return "", err
 	}
-	path, _ := st.Path(secrets.WebUIAPIKey)
+	path, err := st.Path(name)
+	if err != nil {
+		return "", err
+	}
 	if err := writeSecretFile(m, path, tok.String()+"\n"); err != nil {
 		return "", err
 	}

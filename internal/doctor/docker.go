@@ -20,6 +20,7 @@ type Container struct {
 		User   string            `json:"User"`
 		Env    []string          `json:"Env"`
 		Labels map[string]string `json:"Labels"`
+		Cmd    []string          `json:"Cmd"`
 	} `json:"Config"`
 	HostConfig struct {
 		Privileged     bool     `json:"Privileged"`
@@ -92,9 +93,15 @@ func checkDocker(ctx context.Context, env Env) []Result {
 	_ = json.Unmarshal(out, &opts)
 	rootless := slices.ContainsFunc(opts, func(s string) bool { return strings.Contains(s, "name=rootless") })
 	var res []Result
-	if rootless {
+	switch {
+	case rootless:
 		res = append(res, result(id, title, Pass, "rootless", ""))
-	} else {
+	case env.Native:
+		// Docker Desktop: root is the VM's, not the Mac's. Still a weaker
+		// wall than rootless Docker, so say what an escape would reach.
+		res = append(res, result(id, title, Warn, "Docker Desktop runs containers as root inside its Linux VM; an escape reaches the VM and the folders it shares from this Mac",
+			"in Docker Desktop, Settings > Resources > File sharing, share no more than your home folder"))
+	default:
 		res = append(res, result(id, title, Warn, "Docker runs as root", "a container escape is root on the host; use hobkeep system install (rootless Docker as _hobkeep)"))
 	}
 
@@ -131,7 +138,7 @@ func checkDocker(ctx context.Context, env Env) []Result {
 	if env.SkipEgress {
 		return append(res, result("egress", "AI containers cannot reach the internet", Skip, "--skip-egress", ""))
 	}
-	return append(res, probeEgress(ctx, d, cs))
+	return append(res, probeEgress(ctx, d, cs, env.Native))
 }
 
 // CheckContainers applies the container baseline to the running stack:
@@ -142,10 +149,11 @@ func CheckContainers(cs []Container, rootless bool) []Result {
 	for _, c := range cs {
 		n, h := c.name(), c.HostConfig
 		add := func(f string, a ...any) { bad = append(bad, n+": "+fmt.Sprintf(f, a...)) }
+		helper := isIsolateHelper(c)
 		if h.Privileged {
 			add("privileged")
 		}
-		if len(h.CapAdd) > 0 {
+		if len(h.CapAdd) > 0 && !helper {
 			add("adds capabilities %v", h.CapAdd)
 		}
 		if !slices.ContainsFunc(h.CapDrop, func(s string) bool { return strings.EqualFold(s, "ALL") || strings.EqualFold(s, "CAP_ALL") }) {
@@ -175,7 +183,7 @@ func CheckContainers(cs []Container, rootless bool) []Result {
 		}
 		switch u := c.Config.User; {
 		case u == "" || u == "root" || u == "0" || u == "0:0":
-			if !rootless {
+			if !rootless && !helper {
 				add("runs as root (user %q) under rootful Docker", u)
 			}
 		}
@@ -273,4 +281,21 @@ func CheckNetworks(ns []Network) Result {
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
+}
+
+// isIsolateHelper reports whether c is the helper that closes hobkeep-edge's
+// way out on Docker Desktop: hobkeep's own image running "edge isolate" in
+// the edge's network namespace, as root with NET_ADMIN and nothing else.
+// Only those two exceptions are made for it; every other rule applies.
+func isIsolateHelper(c Container) bool {
+	h := c.HostConfig
+	caps := slices.Clone(h.CapAdd)
+	for i := range caps {
+		caps[i] = strings.TrimPrefix(strings.ToUpper(caps[i]), "CAP_")
+	}
+	return strings.HasPrefix(c.name(), stack.IsolateName+"-") &&
+		strings.HasPrefix(c.Config.Image, "hobkeep-runtime:") &&
+		slices.Equal(c.Config.Cmd, []string{"edge", "isolate"}) &&
+		slices.Equal(caps, []string{"NET_ADMIN"}) &&
+		strings.HasPrefix(h.NetworkMode, "container:")
 }

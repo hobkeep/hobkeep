@@ -57,6 +57,7 @@ func newUninstallCmd() *cobra.Command {
 				opts.PowerShell = wsl.SystemPowerShell{}
 				opts.WSL = wsl.SystemWSL{}
 			}
+			opts.Agent = nativeAgent()
 			if h, err := os.UserHomeDir(); err == nil {
 				opts.UserHome = h
 				if reportPath == "" && !opts.DryRun {

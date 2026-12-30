@@ -570,3 +570,48 @@ func TestUninstallReportsAnUnrecordedDistro(t *testing.T) {
 		t.Fatal("an unrecorded distro was removed")
 	}
 }
+
+type fakeAgent struct {
+	installed bool
+	removed   int
+}
+
+func (a *fakeAgent) Installed(context.Context) bool { return a.installed }
+func (a *fakeAgent) Remove(context.Context) error   { a.installed = false; a.removed++; return nil }
+
+// The Mac's LaunchAgent goes first, so the models stop before their files
+// go; one the manifest lost is found and removed too.
+func TestLaunchAgentIsRemoved(t *testing.T) {
+	m := newMachine(t)
+	m.install()
+	man, err := manifest.Open(home.At(m.hobkeep).Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := man.Record(manifest.KindService, AgentLabel, map[string]string{"type": "launchd"}, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	_ = man.Close()
+	a := &fakeAgent{installed: true}
+	if r, err := m.uninstall(Options{DryRun: true, Agent: a}); err != nil || a.removed != 0 {
+		t.Fatalf("dry run removed it: %v %d %+v", err, a.removed, r.Items)
+	}
+	r, err := m.uninstall(Options{Agent: a})
+	if err != nil || a.removed != 1 || !r.Complete {
+		t.Fatalf("err=%v removed=%d complete=%v", err, a.removed, r.Complete)
+	}
+	if r.Items[0].Kind != manifest.KindService || r.Items[0].Action != ActionRemoved {
+		t.Errorf("first item: %+v", r.Items[0])
+	}
+
+	m2 := newMachine(t)
+	m2.install()
+	a = &fakeAgent{installed: true}
+	r, err = m2.uninstall(Options{Agent: a})
+	if err != nil || a.removed != 1 {
+		t.Fatalf("leftover: err=%v removed=%d", err, a.removed)
+	}
+	if i := slices.IndexFunc(r.Items, func(it Item) bool { return it.ID == AgentLabel }); i < 0 || !r.Items[i].Leftover {
+		t.Errorf("leftover not reported: %+v", r.Items)
+	}
+}

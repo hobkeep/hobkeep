@@ -31,9 +31,14 @@ For the speed and the load of the machine over time, turn on the
 ## Chat
 
 The chat page shows formatted text, lists, tables and code, and a reasoning
-model's thoughts if you open them. It has no accounts, file uploads or
-plug-ins. [Open WebUI](https://docs.openwebui.com) has those. It is still part
-of the stack, with its own chats, and the status page links to it.
+model's thoughts if you open them. For models that can reason before they
+answer, such as Qwen3.5, there is a **Think first** switch. It is off when the
+page opens: thinking can help with hard questions, but often takes many times
+as long as the answer.
+
+The page has no accounts, file uploads or plug-ins.
+[Open WebUI](https://docs.openwebui.com) has those. It is still part of the
+stack, with its own chats, and the status page links to it.
 
 - **Chats are files on your computer**, in a folder named `hobkeep-chats`:
   `~/Library/Application Support` on a Mac, `~/.local/share` on Linux and

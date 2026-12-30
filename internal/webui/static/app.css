@@ -115,7 +115,9 @@ mark { background: var(--mark); color: inherit; }
 #view-chat { max-width: 760px; min-height: calc(100vh - 32px); display: flex; flex-direction: column; }
 [data-view=chat] main { padding: 32px 48px 0; }
 .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 32px; }
+.top > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-width: 0; }
 .top label { color: var(--dim); min-width: 0; }
+#think { accent-color: var(--accent); width: 1.05em; height: 1.05em; vertical-align: -.15em; margin: 0 .25em 0 0; }
 .top select { max-width: 100%; }
 #new, #send, #stop { font: inherit; border-radius: 8px; padding: .4rem .9rem; border: 1px solid var(--edge); background: var(--card); color: var(--accent); cursor: pointer; }
 #new:hover, #stop:hover { background: var(--soft); }

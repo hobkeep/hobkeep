@@ -140,7 +140,7 @@ function codeBlock(code, lang) {
 // still answering, which go on when another one is opened.
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const fresh = () => ({ id: newId(), title: "", model: "", messages: [], error: "", saving: Promise.resolve(), isNew: true });
-let now = fresh(), recent = [], chatModels = [], openAsk = 0;
+let now = fresh(), recent = [], chatModels = [], thinkers = new Set(), openAsk = 0;
 const live = new Map();
 const toEnd = () => scrollTo(0, document.body.scrollHeight);
 const atEnd = () => document.body.scrollHeight - scrollY - innerHeight < 80;
@@ -247,7 +247,9 @@ function confirmFirst(button, question, yes, work) {
 
 async function loadChatModels() {
   try {
-    chatModels = await json("/v1/chat/models");
+    const got = await json("/v1/chat/models");
+    chatModels = got.map((m) => m.id);
+    thinkers = new Set(got.filter((m) => m.can_think).map((m) => m.id));
     $("chat-hint").textContent = chatModels.length ? "This chat stays on this computer." : "No models yet. Choose some with: hobkeep models choose";
   } catch (e) {
     if (e.status === 401 || e instanceof TypeError) throw e;
@@ -262,8 +264,14 @@ function drawModels() {
   if (!live.has(now.id)) now.model = want;
   $("model").replaceChildren(...chatModels.map((m) => { const o = el("option", m); o.value = m; return o; }));
   $("model").value = now.model;
-  $("model").disabled = !chatModels.length || live.has(now.id);
+  $("model").disabled = $("think").disabled = !chatModels.length || live.has(now.id);
+  drawThink();
   drawSend();
+}
+// The switch is there only for models that have one. It is off when the
+// page opens, because thinking can take ten times as long as the answer.
+function drawThink() {
+  $("think-row").hidden = !thinkers.has(now.model);
 }
 function drawSend() {
   const busy = live.has(now.id);
@@ -295,7 +303,7 @@ function drawMessage(m) {
   box.update = () => {
     const going = live.has(now.id) && now.messages.at(-1) === m;
     think.hidden = !m.thinking;
-    think.firstChild.textContent = going && !m.content ? "Thinking…" : "Thoughts";
+    think.firstChild.textContent = going && !m.content ? "Thinking… " + seconds(now) + " s" : m.thinking_seconds ? "Thought for " + m.thinking_seconds + " s" : "Thoughts";
     think.lastChild.textContent = m.thinking || "";
     draw(text, m.content);
     if (!going) foot.replaceChildren(...(m.content ? [m.model || "", " · ", copyButton(() => m.content)] : []));
@@ -304,6 +312,7 @@ function drawMessage(m) {
   box.update();
   return box;
 }
+const seconds = (c) => Math.round((Date.now() - c.since) / 1000);
 function drawError() {
   $("chat-error").hidden = !now.error;
   $("chat-error-text").textContent = now.error.replace(/([^.!?:])$/, "$1.");
@@ -335,7 +344,7 @@ function turns(messages) {
   return out;
 }
 async function answer(c) {
-  const body = JSON.stringify({ model: c.model, messages: turns(c.messages) });
+  const body = JSON.stringify({ model: c.model, messages: turns(c.messages), think: thinkers.has(c.model) ? $("think").checked : undefined });
   const m = { role: "assistant", content: "", thinking: "", model: c.model };
   Object.assign(c, { abort: new AbortController(), error: "", cut: false, slow: false });
   live.set(c.id, c);
@@ -351,6 +360,7 @@ async function answer(c) {
     if (follow) toEnd();
   };
   const slow = setTimeout(() => { c.slow = true; update(); }, 4000);
+  const clock = setInterval(() => { if (m.thinking && !m.content) update(); }, 1000);
   try {
     if (new Blob([body]).size > 2 << 20) throw new Error("This chat is too long. Start a new one."); // api.MaxChatBytes
     const r = await fetch("/v1/chat", { method: "POST", body, signal: c.abort.signal, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" } });
@@ -360,7 +370,12 @@ async function answer(c) {
       throw e;
     }
     await stream(r.body, (d) => {
+      if (d.content && m.thinking && !m.content) m.thinking_seconds = seconds(c);
       m.content += d.content || "";
+      if (d.reasoning_content && !m.thinking) {
+        c.since = Date.now();
+        if (now === c) $("chat-status").textContent = "The model is thinking";
+      }
       m.thinking += d.reasoning_content || "";
       due ||= setTimeout(update, 60);
     });
@@ -372,6 +387,7 @@ async function answer(c) {
     }
   } finally {
     clearTimeout(slow);
+    clearInterval(clock);
     clearTimeout(due);
     live.delete(c.id);
   }
@@ -419,7 +435,7 @@ function grow() {
 }
 function wireChat() {
   $("new").onclick = newChat;
-  $("model").onchange = () => { now.model = $("model").value; };
+  $("model").onchange = () => { now.model = $("model").value; drawThink(); };
   $("say").oninput = grow;
   $("say").onkeydown = (e) => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;

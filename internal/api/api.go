@@ -56,7 +56,7 @@ const (
 	// PathChat sends a conversation to a model: POST ChatRequest, answers
 	// with the model's text/event-stream. Nothing is stored or logged.
 	PathChat = "/" + Version + "/chat"
-	// PathChatModels lists the models that can answer: GET, []string.
+	// PathChatModels lists the models that can answer: GET, []ChatModel.
 	PathChatModels = "/" + Version + "/chat/models"
 	// PathDoctor runs the engine's checks: GET, doctor.Report. Query:
 	// skip_egress=true leaves out the live egress probe.
@@ -122,8 +122,19 @@ type ChatMessage struct {
 	Content string `json:"content"`
 }
 
+// ChatModel is a model that can answer.
+type ChatModel struct {
+	ID string `json:"id"`
+	// CanThink: the model can reason before it answers, and can be told
+	// not to.
+	CanThink bool `json:"can_think"`
+}
+
 // ChatRequest is the body of POST /v1/chat.
 type ChatRequest struct {
+	// Think turns the reasoning of a model with CanThink on or off. Without
+	// it the model does what it does by default.
+	Think    *bool         `json:"think,omitempty"`
 	Model    string        `json:"model"`
 	Messages []ChatMessage `json:"messages"`
 }

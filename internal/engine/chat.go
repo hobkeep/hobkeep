@@ -15,7 +15,9 @@ import (
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/edge"
+	"github.com/hobkeep/hobkeep/internal/models"
 	"github.com/hobkeep/hobkeep/internal/stack"
+	"github.com/hobkeep/hobkeep/internal/storage"
 )
 
 // The chat page talks to the models like any other app: through the edge,
@@ -166,11 +168,38 @@ func (s *Server) handleChatModels(w http.ResponseWriter, r *http.Request) {
 		chatFail(w, errChat{http.StatusBadGateway, "the list of models could not be read"})
 		return
 	}
-	ids := []string{}
+	think := s.thinkers()
+	out := []api.ChatModel{}
 	for _, m := range v.Data {
-		ids = append(ids, m.ID)
+		out = append(out, api.ChatModel{ID: m.ID, CanThink: think[m.ID]})
 	}
-	writeJSON(w, http.StatusOK, ids)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// thinkers returns the models that can be told whether to reason. What
+// cannot be read counts as no: the page then leaves out the switch.
+func (s *Server) thinkers() map[string]bool {
+	out := map[string]bool{}
+	root, err := s.stack.home()
+	if err != nil {
+		return out
+	}
+	dir, err := storage.ModelsDir(root)
+	if err != nil {
+		return out
+	}
+	ms, err := stack.ScanModels(dir)
+	if err != nil {
+		return out
+	}
+	in, err := models.LoadInstalled(root)
+	if err != nil {
+		return out
+	}
+	for _, m := range ms {
+		out[m.Name] = in.CanThink(dir, m.File)
+	}
+	return out
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +209,11 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only these fields reach the model runner, whatever the page sent.
-	body, err := json.Marshal(map[string]any{"model": req.Model, "messages": req.Messages, "stream": true})
+	up := map[string]any{"model": req.Model, "messages": req.Messages, "stream": true}
+	if req.Think != nil {
+		up["chat_template_kwargs"] = map[string]bool{"enable_thinking": *req.Think}
+	}
+	body, err := json.Marshal(up)
 	if err != nil {
 		chatFail(w, err)
 		return

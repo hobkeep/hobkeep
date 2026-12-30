@@ -97,6 +97,22 @@ func (in Installed) CheckFile(dir, name string) error {
 	return nil
 }
 
+// CanThink reports whether a model's chat template has the switch for
+// reasoning that Qwen introduced and others copied. A model that always
+// reasons has none, so it is false for those.
+func (in Installed) CanThink(dir, name string) bool {
+	t := in[name].ChatTemplates
+	if _, ok := in[name]; !ok {
+		info, err := gguf.CheckFile(filepath.Join(dir, name), gguf.Limits{})
+		if err != nil {
+			return false
+		}
+		t = info.TemplateText
+	}
+	// The named variants are for tools, which the chat page does not use.
+	return strings.Contains(t["tokenizer.chat_template"], "enable_thinking")
+}
+
 func short(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])[:16]

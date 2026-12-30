@@ -31,7 +31,10 @@
   <section class="view" id="view-chat" hidden>
     <h1 tabindex="-1" class="sr" id="chat-title">New chat</h1>
     <div class="top">
-      <label>Model <select id="model" disabled></select></label>
+      <div>
+        <label>Model <select id="model" disabled></select></label>
+        <label id="think-row" title="The model reasons before it answers. That can help with hard questions and takes much longer." hidden><input type="checkbox" id="think"> Think first</label>
+      </div>
       <span><button type="button" id="delete" class="link" hidden>Delete</button> <button type="button" id="new">New chat</button></span>
     </div>
     <p id="hello">What can I help with?</p>

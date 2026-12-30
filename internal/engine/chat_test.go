@@ -19,6 +19,7 @@ import (
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/apikey"
 	"github.com/hobkeep/hobkeep/internal/edge"
+	"github.com/hobkeep/hobkeep/internal/gguf/gguftest"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/install"
 	"github.com/hobkeep/hobkeep/internal/stack"
@@ -85,7 +86,7 @@ func TestChatGoesThroughTheEdgeWithItsOwnKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Body.Close()
-	if b, _ := io.ReadAll(r.Body); strings.TrimSpace(string(b)) != `["a","b"]` {
+	if b, _ := io.ReadAll(r.Body); strings.TrimSpace(string(b)) != `[{"id":"a","can_think":false},{"id":"b","can_think":false}]` {
 		t.Errorf("models: %s", b)
 	}
 	if code, body := ask(t, front, hi); code != 200 || body != "data: {}\n\ndata: [DONE]\n\n" {
@@ -231,10 +232,45 @@ func TestChatPassesTheRealEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Body.Close()
-	if b, _ := io.ReadAll(r.Body); strings.TrimSpace(string(b)) != `["m"]` {
+	if b, _ := io.ReadAll(r.Body); strings.TrimSpace(string(b)) != `[{"id":"m","can_think":false}]` {
 		t.Errorf("models: %s", b)
 	}
 	if stack.ReadChatKey(root) != key {
 		t.Error("the key changed")
+	}
+}
+
+func TestThinkSwitch(t *testing.T) {
+	var got string
+	front, root, _ := chatServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"data":[{"id":"thinker"},{"id":"plain"},{"id":"gone"}]}`)
+			return
+		}
+		var v struct {
+			Kwargs json.RawMessage `json:"chat_template_kwargs"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&v)
+		got = string(v.Kwargs)
+	})
+	for name, tmpl := range map[string]string{"thinker": "{% if enable_thinking is false %}", "plain": "{{ messages }}"} {
+		b := gguftest.File(map[string]string{"general.architecture": "llama", "tokenizer.chat_template": tmpl}, 64)
+		if err := os.WriteFile(filepath.Join(home.At(root).Models, name+".gguf"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := http.Get(front.URL + api.PathChatModels)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Body.Close()
+	var ms []api.ChatModel
+	if err := json.NewDecoder(r.Body).Decode(&ms); err != nil || len(ms) != 3 || !ms[0].CanThink || ms[1].CanThink || ms[2].CanThink {
+		t.Errorf("%+v %v", ms, err)
+	}
+	for think, want := range map[string]string{"": "", `"think":false,`: `{"enable_thinking":false}`, `"think":true,`: `{"enable_thinking":true}`} {
+		if code, body := ask(t, front, "{"+think+hi[1:]); code != 200 || got != want {
+			t.Errorf("%q: %d %s, sent %q", think, code, body, got)
+		}
 	}
 }

@@ -242,21 +242,3 @@ func stopNative(ctx context.Context) error {
 	}
 	return native.StopAgent(ctx)
 }
-
-// nativeStatus is the native runtime's row in hobkeep status.
-func nativeStatus(ctx context.Context) (stack.ServiceStatus, bool) {
-	root, err := home.Default()
-	if err != nil {
-		return stack.ServiceStatus{}, false
-	}
-	nc, err := stack.ReadNative(home.At(root))
-	if err != nil {
-		return stack.ServiceStatus{}, false
-	}
-	r := stack.ServiceStatus{Service: "hobkeep-models", State: native.AgentState(ctx), Image: "llama-swap on this Mac (sandboxed)",
-		Ports: fmt.Sprintf("127.0.0.1:%d", nc.RuntimePort)}
-	if r.State == "" {
-		r.State = "stopped"
-	}
-	return r, true
-}

@@ -99,7 +99,7 @@ real Mac before each release.
 
 ## Checking and removing it
 
-- `hobkeep status` shows the models as `hobkeep-models`, with the LaunchAgent's state.
+- `hobkeep status` shows the models as `hobkeep-models`, with the LaunchAgent's state and whether the runtime answers on its port. The dashboard lists it too.
 - `hobkeep doctor` probes the internet from inside hobkeep-edge's own network namespace, not from the ingress network, which Docker Desktop leaves open. It also checks that the LaunchAgent is running, reruns the sandbox self-test with the runtime's profile, and tries the runtime's port on every non-loopback address of the Mac. The isolate helper is the only container allowed a capability, and only when it is hobkeep's own image running `edge isolate` as `hobkeep-isolate-*` in the edge's namespace with NET_ADMIN alone.
 - Docker Desktop runs containers as root inside its Linux VM. `doctor` reports that as a warning, since an escape reaches the VM and the folders it shares from the Mac.
 - `hobkeep down` stops the LaunchAgent first, then the containers. `hobkeep up` starts it again.

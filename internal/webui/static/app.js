@@ -58,11 +58,16 @@ const about = {
   "edge": "The only way in. Checks every request",
   "dns": "Refuses internet addresses and records them",
   "llama-swap": "Loads and runs the models",
+  "models": "Loads and runs the models, outside Docker",
   "open-webui": "Another chat app, with its own chats",
   "prometheus": "Collects the numbers for the load charts",
   "grafana": "Draws the load charts",
 };
 let paused = false, services = [], today = null, known = true;
+// The model runtime on a Mac is not a container. After hobkeep down it is
+// all that is left of the list, and the stack is not up.
+const outside = (s) => s.service === "hobkeep-models";
+const up = () => services.some((s) => !outside(s));
 const fine = (s) => s.state === "running" && s.health !== "unhealthy";
 async function refresh() {
   let game;
@@ -79,7 +84,7 @@ async function refresh() {
   $("game").setAttribute("aria-checked", String(paused));
   $("tile-game").dataset.state = paused ? "warn" : "";
   $("rows").hidden = false;
-  $("services-panel").hidden = !services.length;
+  $("services-panel").hidden = !up() && !services.some(fine);
   $("more").hidden = false;
   $("services").replaceChildren(...[...services].sort((a, b) => fine(a) - fine(b) || (a.service < b.service ? -1 : 1)).map((s) => {
     const tr = el("tr"), name = el("td", short(s.service)), state = el("td");
@@ -97,17 +102,17 @@ async function refresh() {
     $("webui").href = "http://chat.hobkeep.localhost:" + port[1] + "/";
     $("charts").href = "http://dash.hobkeep.localhost:" + port[1] + "/";
   }
-  options($("service"), services.map((s) => s.service));
+  options($("service"), services.filter((s) => !outside(s)).map((s) => s.service));
   headline();
 }
 // headline says in a sentence how hobkeep is doing. It claims nothing that
 // has not been read: no attempts are mentioned until the log has loaded.
 function headline() {
-  const bad = services.filter((s) => !fine(s)).map((s) => short(s.service));
+  const bad = services.filter((s) => !fine(s)).map((s) => outside(s) ? "The model runtime" : short(s.service));
   const fails = doc.results.filter((x) => x.status === "fail").length;
   let say, lead = "";
   if (!known) say = "hobkeep’s state is not known.";
-  else if (!services.length) { say = "hobkeep is not running."; lead = "Start it with: hobkeep up"; }
+  else if (!up()) { say = "hobkeep is not running."; lead = "Start it with: hobkeep up"; }
   else if (paused) { say = "Paused for game mode."; lead = "AI requests are refused until you turn it off."; }
   else if (bad.length) say = bad.length === 1 ? bad[0] + " needs a look." : bad.length + " services need a look.";
   else if (fails) say = "The security check found " + plural(fails, "problem", "problems") + ".";
@@ -116,7 +121,7 @@ function headline() {
   if (!lead && today) lead = "What hobkeep’s services tried to reach on the internet in the last 24 hours" + (today.n ? ":" : ": nothing.");
   if ($("state").textContent !== say) $("state").textContent = say; // read out only when it changes
   $("lead").textContent = lead;
-  const state = !known || !services.length || paused || bad.length || fails ? "warn" : "good";
+  const state = !known || !up() || paused || bad.length || fails ? "warn" : "good";
   $("state-icon").hidden = false;
   $("state-icon").className = state;
   $("state-icon").replaceChildren(icon(state));

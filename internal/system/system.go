@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,8 @@ const (
 	EngineUnitAt = "/etc/systemd/system/" + EngineUnit
 	DockerUnitAt = "/etc/systemd/user/" + DockerUnit
 	TmpfilesAt   = "/etc/tmpfiles.d/hobkeep.conf"
+	// GPURulesAt gives the service user access to AMD GPUs' render nodes.
+	GPURulesAt   = "/etc/udev/rules.d/70-hobkeep-gpu.rules"
 	SocketPath   = "/run/hobkeep/engine.sock"
 	ManifestDir  = "/etc/hobkeep"
 	ManifestPath = ManifestDir + "/system.jsonl"
@@ -341,6 +344,9 @@ func Install(ctx context.Context, o Options) error {
 	if err := o.run(ctx, "systemd-tmpfiles", "--create", TmpfilesAt); err != nil {
 		return err
 	}
+	if err := o.gpuAccess(ctx, m, svc.UID); err != nil {
+		return err
+	}
 
 	// 6. Linger: the service user's systemd manager (and its Docker) runs
 	// without anyone logged in as it.
@@ -385,6 +391,56 @@ func Install(ctx context.Context, o Options) error {
 		return err
 	}
 	return o.waitSocket(ctx)
+}
+
+// renderNodes are the device nodes the GPU rule covers.
+const renderNodes = "/dev/dri/renderD*"
+
+// gpuRules is the udev rule that lets the service user open AMD GPUs'
+// render nodes: an ACL entry for that one uid, added whenever a node
+// appears. Under rootless Docker the model runtime runs as that user, and
+// a supplementary group (render) would not survive into the container.
+// Render nodes are DRM's unprivileged compute interface; display (card)
+// nodes are left alone.
+func gpuRules(uid int) string {
+	return fmt.Sprintf(`# Written by hobkeep system install; removed by hobkeep system uninstall.
+# The hobkeep service user (uid %d) may use AMD GPUs' render nodes, so the
+# model runtime can run models on them through Vulkan. Display nodes
+# (card*) are not touched.
+SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/setfacl -m u:%d:rw $devnode"
+`, uid, uid)
+}
+
+// gpuAccess installs the GPU rule and applies it to the nodes there now.
+// A machine without udev or setfacl still installs: the stack then runs
+// models on the CPU and says why.
+func (o *Options) gpuAccess(ctx context.Context, m *manifest.Manifest, uid int) error {
+	id := strconv.Itoa(uid)
+	// Recorded before the rule, so uninstall removes the rule first and
+	// then the entries.
+	if !m.Has(manifest.KindDeviceACL, renderNodes) {
+		if err := m.Record(manifest.KindDeviceACL, renderNodes, map[string]string{"uid": id}, func() error { return nil }); err != nil {
+			return err
+		}
+	}
+	if err := o.writeFile(m, GPURulesAt, 0o644, func(w io.Writer) error {
+		_, err := io.WriteString(w, gpuRules(uid))
+		return err
+	}); err != nil {
+		return err
+	}
+	if _, err := os.Stat(o.path("/usr/bin/setfacl")); err != nil {
+		o.say("note: /usr/bin/setfacl is missing (package acl), so the model runtime cannot use an AMD GPU")
+		return nil
+	}
+	if err := o.run(ctx, "udevadm", "control", "--reload"); err != nil {
+		o.say("note: udev did not reload its rules (%v); an AMD GPU works after a reboot", err)
+		return nil
+	}
+	if err := o.run(ctx, "udevadm", "trigger", "--subsystem-match=drm", "--action=change"); err != nil {
+		o.say("note: udev did not apply the GPU rule (%v); an AMD GPU works after a reboot", err)
+	}
+	return nil
 }
 
 // writeFile writes a root-owned file atomically, recording it once.
@@ -579,6 +635,15 @@ func (o *Options) undo(ctx context.Context, e etc, en manifest.Entry) error {
 		}
 		if en.ID == BinaryPath {
 			_ = os.Remove(o.path(BinaryDir))
+		}
+		return nil
+	case manifest.KindDeviceACL:
+		// The rule is already gone (it was written later, so undone
+		// first); take the entries it added off the nodes there now.
+		_ = o.run(ctx, "udevadm", "control", "--reload")
+		nodes, _ := filepath.Glob(o.path(en.ID))
+		for _, n := range nodes {
+			_ = o.run(ctx, "setfacl", "-x", "u:"+en.Attrs["uid"], strings.TrimPrefix(n, o.Root))
 		}
 		return nil
 	case manifest.KindGroupMember:

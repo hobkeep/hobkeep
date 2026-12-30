@@ -13,6 +13,12 @@
       "user": "10001:10001",
       "signature": "unsigned-upstream"
     },
+    "llama-swap-vulkan": {
+      "ref": "ghcr.io/mostlygeek/llama-swap:v275-vulkan-b12464-non-root@sha256:f710f4474d528faf79af5763612a55f224f6ee928e221a1837c3104abd36504d",
+      "created": "2026-11-20",
+      "user": "10001:10001",
+      "signature": "unsigned-upstream"
+    },
     "open-webui": {
       "ref": "ghcr.io/open-webui/open-webui:v0.13.4@sha256:d5168bfbc28609eff5bea1b438dd864cf64d185cf6582c02244865e18385b901",
       "created": "2026-11-17",

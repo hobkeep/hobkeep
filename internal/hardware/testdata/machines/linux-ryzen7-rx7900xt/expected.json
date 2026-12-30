@@ -23,8 +23,9 @@
       "model": "AMD GPU (device 0x744c)",
       "memory_bytes": 21458059264,
       "free_memory_bytes": 20921188352,
-      "usable": false,
-      "reason": "AMD GPUs are not supported yet; models will run on the CPU"
+      "driver": "amdgpu",
+      "render_node": "/dev/dri/renderD128",
+      "usable": true
     }
   ],
   "disks": [

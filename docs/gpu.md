@@ -1,7 +1,9 @@
-# NVIDIA GPUs
+# GPUs
 
 `hobkeep up` runs models on an NVIDIA GPU when the machine has a working
-driver and Docker can hand the GPU to a container. It prints which it
+driver and Docker can hand the GPU to a container. On Linux it can also run
+them on an AMD GPU through Vulkan; that is **experimental** (see
+[AMD GPUs on Linux](#amd-gpus-on-linux-experimental)). It prints which it
 chose (`Runs on: ...`), and if there is a GPU it cannot use, why not.
 
 ## What you need on Linux
@@ -87,4 +89,46 @@ toolkit, through the service install the distro uses. The driver is a
 stand-in in both. It has **not yet been run on a real NVIDIA card**, on
 Linux or on Windows.
 
-AMD and Intel GPUs are detected, but models run on the CPU there for now.
+AMD GPUs on Linux are tested the same way, with a stand-in render node
+(below). Intel GPUs are detected, but models run on the CPU there for now.
+
+## AMD GPUs on Linux (experimental)
+
+**Not yet run on a real AMD card.** It works in CI with a stand-in device,
+which proves everything around the GPU but not that Vulkan computes on it.
+If you try it on a card, a `hobkeep doctor --report` helps.
+
+What it needs:
+
+- The `amdgpu` kernel driver (any current distro kernel has it) and a render
+  node for the card, `/dev/dri/renderD128` or similar. No ROCm, nothing
+  else from AMD.
+- An x86-64 machine: the Vulkan runtime image is amd64 only.
+- `sudo hobkeep system install`, on a machine with the `acl` package.
+
+How the card is attached:
+
+- The runtime runs llama.cpp's Vulkan build (the same llama-swap and
+  llama.cpp versions as the CPU and CUDA images, pinned by digest) with
+  the card's **render node** and nothing else from `/dev`, read and write
+  only (no `mknod`). Render nodes are DRM's unprivileged compute
+  interface; display nodes (`card*`) are never attached.
+- Under rootless Docker the runtime runs as the `_hobkeep` service user,
+  and a supplementary group such as `render` does not survive into the
+  container. So `system install` writes a udev rule,
+  `/etc/udev/rules.d/70-hobkeep-gpu.rules`, that adds an ACL entry for that
+  one user to AMD render nodes whenever they appear. `system uninstall`
+  removes the rule and the entries.
+- Before using the card, `hobkeep up` checks that the runtime's user can
+  open its render node, in a throwaway container with the same baseline
+  and no network. If not, it says so and uses the CPU.
+- No other container gets a device, and `hobkeep doctor` fails if one
+  does, or if the runtime has any device other than a render node.
+
+An NVIDIA GPU is used in preference to an AMD one. Without
+`system install`, rootful Docker in a desktop session may already let your
+user open the node; `up` checks either way.
+
+The same caveat applies as for NVIDIA: the container can talk to the
+`amdgpu` kernel driver and Mesa's Vulkan driver, so keep the kernel and
+Mesa up to date.

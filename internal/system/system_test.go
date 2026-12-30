@@ -326,3 +326,45 @@ func TestFreeSubIDs(t *testing.T) {
 		}
 	}
 }
+
+func TestGPUAccess(t *testing.T) {
+	f, o := newFake(t)
+	for _, p := range []string{"usr/bin/setfacl", "dev/dri/renderD128", "dev/dri/card0"} {
+		if err := os.MkdirAll(filepath.Join(o.Root, filepath.Dir(p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(o.Root, p), nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Install(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	svc, _ := etc{root: o.Root}.user(User)
+	rule, err := os.ReadFile(filepath.Join(o.Root, GPURulesAt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf(`SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/setfacl -m u:%d:rw $devnode"`, svc.UID)
+	if !strings.Contains(string(rule), want+"\n") || strings.Count(string(rule), "RUN+=") != 1 {
+		t.Fatalf("rule:\n%s", rule)
+	}
+	if !slices.Contains(f.calls, "udevadm control --reload") || !slices.Contains(f.calls, "udevadm trigger --subsystem-match=drm --action=change") {
+		t.Fatalf("calls: %v", f.calls)
+	}
+	f.calls = nil
+	if _, err := Uninstall(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(o.Root, GPURulesAt)); !os.IsNotExist(err) {
+		t.Error("rule left behind")
+	}
+	strip := fmt.Sprintf("setfacl -x u:%d /dev/dri/renderD128", svc.UID)
+	if !slices.Contains(f.calls, strip) || slices.ContainsFunc(f.calls, func(c string) bool { return strings.Contains(c, "card0") }) {
+		t.Fatalf("calls: %v", f.calls)
+	}
+	// The entries come off while the user still exists.
+	if i, j := slices.Index(f.calls, strip), slices.IndexFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "userdel") }); i > j {
+		t.Fatalf("ACL stripped after userdel: %v", f.calls)
+	}
+}

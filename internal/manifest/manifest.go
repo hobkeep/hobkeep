@@ -49,6 +49,7 @@ const (
 	KindSubIDs      Kind = "subids"       // subordinate uid/gid range
 	KindLinger      Kind = "linger"       // systemd-logind linger for a user
 	KindSystemFile  Kind = "system-file"  // a file outside the hobkeep directory
+	KindDeviceACL   Kind = "device-acl"   // a user's ACL entry on device nodes (GPU render nodes)
 )
 
 // State of an entry.

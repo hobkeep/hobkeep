@@ -34,7 +34,9 @@ type Container struct {
 		SecurityOpt    []string `json:"SecurityOpt"`
 		Binds          []string `json:"Binds"`
 		Devices        []struct {
-			PathOnHost string `json:"PathOnHost"`
+			PathOnHost        string `json:"PathOnHost"`
+			PathInContainer   string `json:"PathInContainer"`
+			CgroupPermissions string `json:"CgroupPermissions"`
 		} `json:"Devices"`
 		DeviceRequests []struct {
 			Driver    string   `json:"Driver"`
@@ -165,6 +167,11 @@ func CheckContainers(cs []Container, rootless bool) []Result {
 			}
 		}
 		for _, dev := range h.Devices {
+			// The other device hobkeep attaches: an AMD GPU's render node,
+			// to the runtime, at the same path, without mknod.
+			if n == stack.ServiceRuntime && stack.RenderNodeOK(dev.PathOnHost) && dev.PathInContainer == dev.PathOnHost && dev.CgroupPermissions == "rw" {
+				continue
+			}
 			add("has host device %s", dev.PathOnHost)
 		}
 		for _, r := range h.DeviceRequests {

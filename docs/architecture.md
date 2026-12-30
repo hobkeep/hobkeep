@@ -165,7 +165,9 @@ flowchart TB
   [macos.md](macos.md). `hobkeep up` handles the split.
 - **GPU in containers:** on Linux and Windows with an NVIDIA GPU the stack runs
   llama-swap's CUDA image with the GPU attached through CDI, to that
-  container only; see [gpu.md](gpu.md). Not yet run on a real card. AMD and
+  container only; see [gpu.md](gpu.md). Not yet run on a real card. On
+  Linux an AMD GPU runs llama-swap's Vulkan image with only the card's
+  render node attached (experimental, not yet run on a real card either).
   Intel GPUs still run models on the CPU.
 
 ## Planned components

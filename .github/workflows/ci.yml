@@ -209,6 +209,33 @@ jobs:
           HOBKEEP_FAKE_GPU: "1"
         run: go test -count=1 -timeout 40m -run 'RealDockerGPU' -v ./internal/stack
 
+  amd-plumbing:
+    name: AMD GPU plumbing (stand-in device)
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install the stand-in AMD GPU
+        run: |
+          df -h / | tail -1
+          command -v setfacl || { sudo apt-get update -q && sudo apt-get install -yq acl; }
+          sudo sh internal/stack/testdata/fake-amd.sh
+      - name: Run the AMD plumbing test
+        env:
+          HOBKEEP_FAKE_AMD: "1"
+        run: go test -count=1 -timeout 40m -run 'RealDockerAMD' -v ./internal/stack
+
   service-user:
     name: service user test (${{ matrix.name }})
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')

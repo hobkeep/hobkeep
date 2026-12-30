@@ -26,13 +26,44 @@ func (d infoDocker) Run(context.Context, time.Duration, ...string) ([]byte, erro
 	return []byte(d.devices), d.err
 }
 
+func TestPickAMDNeedsTheRenderNode(t *testing.T) {
+	old, oldCheck := goarch, deviceCheck
+	t.Cleanup(func() { goarch, deviceCheck = old, oldCheck })
+	goarch = "amd64"
+	deviceCheck = func(context.Context, Docker, string, string, string) error { return errors.New("permission denied") }
+	var out bytes.Buffer
+	amd := hardware.GPU{Vendor: "amd", Model: "RX 7900 XT", Usable: true, RenderNode: "/dev/dri/renderD128"}
+	if p := pickGPU(context.Background(), infoDocker{devices: "null"}, &out, hardware.Report{GPUs: []hardware.GPU{amd}}, "img", "0:0"); p.Name != "" ||
+		!strings.Contains(out.String(), "cannot open /dev/dri/renderD128") || !strings.Contains(out.String(), "system install") {
+		t.Fatalf("%+v %q", p, out.String())
+	}
+	deviceCheck = func(context.Context, Docker, string, string, string) error { return nil }
+	amd.RenderNode = "/dev/dri/card0" // never a card node
+	if p := pickGPU(context.Background(), infoDocker{devices: "null"}, &out, hardware.Report{GPUs: []hardware.GPU{amd}}, "img", "0:0"); p.Name != "" {
+		t.Fatalf("card node picked: %+v", p)
+	}
+	amd.RenderNode = "/dev/dri/renderD129"
+	p := pickGPU(context.Background(), infoDocker{devices: "null"}, &out, hardware.Report{GPUs: []hardware.GPU{amd}}, "img", "0:0")
+	if p.Vendor != hardware.VendorAMD || !slices.Equal(p.RenderNodes, []string{"/dev/dri/renderD129"}) {
+		t.Fatalf("%+v", p)
+	}
+}
+
 func TestPickGPU(t *testing.T) {
 	old := goarch
 	t.Cleanup(func() { goarch = old })
 	const cdi = `[{"Source":"cdi","ID":"nvidia.com/gpu=0"},{"Source":"cdi","ID":"nvidia.com/gpu=all"}]`
 	nv := hardware.GPU{Vendor: hardware.VendorNVIDIA, Model: "RTX 5060 Ti", Usable: true}
 	noDriver := hardware.GPU{Vendor: hardware.VendorNVIDIA, Model: "RTX 3060", Reason: "no driver"}
-	amd := hardware.GPU{Vendor: "amd", Model: "RX 7900 XT", Usable: true}
+	amd := hardware.GPU{Vendor: "amd", Model: "RX 7900 XT", Usable: true, RenderNode: "/dev/dri/renderD128"}
+	oldCheck := deviceCheck
+	t.Cleanup(func() { deviceCheck = oldCheck })
+	deviceCheck = func(_ context.Context, _ Docker, image, user, node string) error {
+		if image != "hobkeep-runtime:x" || user != "0:0" || node != "/dev/dri/renderD128" {
+			t.Errorf("check %s %s %s", image, user, node)
+		}
+		return nil
+	}
 	for _, tc := range []struct {
 		name string
 		gpus []hardware.GPU
@@ -43,7 +74,10 @@ func TestPickGPU(t *testing.T) {
 	}{
 		{"works", []hardware.GPU{nv}, infoDocker{devices: cdi + "\n"}, "amd64", "RTX 5060 Ti", ""},
 		{"none", nil, infoDocker{devices: cdi}, "amd64", "", ""},
-		{"amd", []hardware.GPU{amd}, infoDocker{devices: cdi}, "amd64", "", ""},
+		{"amd", []hardware.GPU{amd}, infoDocker{devices: cdi}, "amd64", "RX 7900 XT (Vulkan, experimental)", ""},
+		{"nvidia first", []hardware.GPU{amd, nv}, infoDocker{devices: cdi}, "amd64", "RTX 5060 Ti", ""},
+		{"amd on arm64", []hardware.GPU{amd}, infoDocker{devices: cdi}, "arm64", "", "amd64 only"},
+		{"amd unusable", []hardware.GPU{{Vendor: "amd", Model: "RX 580", Reason: "the amdgpu driver is not loaded"}}, infoDocker{devices: cdi}, "amd64", "", "amdgpu"},
 		{"no driver", []hardware.GPU{noDriver}, infoDocker{devices: cdi}, "amd64", "", "no driver"},
 		{"no toolkit", []hardware.GPU{nv}, infoDocker{devices: "null"}, "amd64", "", "Container Toolkit"},
 		{"one GPU is not all", []hardware.GPU{nv}, infoDocker{devices: `[{"Source":"cdi","ID":"nvidia.com/gpu=0"}]`}, "amd64", "", "Container Toolkit"},
@@ -52,7 +86,7 @@ func TestPickGPU(t *testing.T) {
 	} {
 		goarch = tc.arch
 		var out bytes.Buffer
-		got := pickGPU(context.Background(), tc.d, &out, hardware.Report{GPUs: tc.gpus})
+		got := pickGPU(context.Background(), tc.d, &out, hardware.Report{GPUs: tc.gpus}, "hobkeep-runtime:x", "0:0").Name
 		if got != tc.want || !strings.Contains(out.String(), tc.note) || (tc.note == "" && out.Len() > 0) {
 			t.Errorf("%s: %q, output %q", tc.name, got, out.String())
 		}
@@ -63,14 +97,14 @@ func TestTuneWithoutCatalogData(t *testing.T) {
 	root := t.TempDir()
 	in := []Model{{Name: "mine", File: "mine.gguf", Context: 4096}}
 	var out bytes.Buffer
-	got, err := tune(&out, root, hardware.Report{}, true, in)
+	got, err := tune(&out, root, hardware.Report{}, hardware.VendorNVIDIA, in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got[0].Context != 4096 || !slices.Equal(got[0].Flags, []string{"--n-gpu-layers", "auto"}) || in[0].Flags != nil {
 		t.Fatalf("gpu: %+v", got)
 	}
-	if got, err = tune(&out, root, hardware.Report{}, false, in); err != nil || got[0].Flags != nil {
+	if got, err = tune(&out, root, hardware.Report{}, "", in); err != nil || got[0].Flags != nil {
 		t.Fatalf("cpu: %+v %v", got, err)
 	}
 }

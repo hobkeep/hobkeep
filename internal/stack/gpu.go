@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -21,12 +22,84 @@ import (
 // goarch is replaced in tests.
 var goarch = runtime.GOARCH
 
-// pickGPU returns the name of the NVIDIA GPU models will run on, or "" for
-// the CPU. It needs both a working driver (hardware detection) and a
-// Docker daemon that offers the GPU through CDI. When there is a GPU it
+// renderNodeRE is a DRM render node: the only host devices besides the
+// NVIDIA ones a container may get.
+var renderNodeRE = regexp.MustCompile(`^/dev/dri/renderD(12[89]|1[3-9][0-9]|2[0-5][0-9])$`)
+
+// RenderNodeOK reports whether path is a DRM render node (doctor allows
+// those on the runtime).
+func RenderNodeOK(path string) bool { return renderNodeRE.MatchString(path) }
+
+// gpuPick is the GPU models run on. The zero value is the CPU.
+type gpuPick struct {
+	Name string
+	// Vendor is hardware.VendorNVIDIA (CUDA, through CDI) or
+	// hardware.VendorAMD (Vulkan, through the render nodes).
+	Vendor      string
+	RenderNodes []string
+}
+
+// deviceCheck runs the hobkeep image with one render node attached, as the
+// runtime's user, and reports whether it can open it. It is replaced in
+// tests.
+var deviceCheck = func(ctx context.Context, d Docker, image, user, node string) error {
+	_, err := d.Run(ctx, time.Minute, "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
+		"--security-opt", "no-new-privileges", "--user", user, "--device", node+":"+node+":rw",
+		"--label", LabelManaged+"=true", "--", image, "edge", "check-device", node)
+	return err
+}
+
+// pickGPU returns the GPU models will run on, or the zero gpuPick for the
+// CPU. An NVIDIA GPU needs a working driver (hardware detection) and a
+// Docker daemon that offers it through CDI; one is preferred to an AMD
+// GPU, which needs its render node to open for the runtime's user (image
+// and user: hobkeep's own image runs the check). When there is a GPU it
 // cannot use, it says why: falling back to the CPU silently would look
 // like a slow model.
-func pickGPU(ctx context.Context, d Docker, out io.Writer, r hardware.Report) string {
+func pickGPU(ctx context.Context, d Docker, out io.Writer, r hardware.Report, image, user string) gpuPick {
+	if name := pickNVIDIA(ctx, d, out, r); name != "" {
+		return gpuPick{Name: name, Vendor: hardware.VendorNVIDIA}
+	}
+	return pickAMD(ctx, d, out, r, image, user)
+}
+
+// pickAMD returns the AMD GPUs models run on through Vulkan. Experimental:
+// it has not yet been run on a real card.
+func pickAMD(ctx context.Context, d Docker, out io.Writer, r hardware.Report, image, user string) gpuPick {
+	var p gpuPick
+	var names []string
+	for _, g := range r.GPUs {
+		if g.Vendor != hardware.VendorAMD {
+			continue
+		}
+		if !g.Usable {
+			fmt.Fprintf(out, "note: %s is not usable (%s)\n", g.Model, g.Reason)
+			continue
+		}
+		if goarch != "amd64" {
+			fmt.Fprintf(out, "note: the Vulkan runtime image is amd64 only; models run on the CPU, not on %s\n", g.Model)
+			continue
+		}
+		if !renderNodeRE.MatchString(g.RenderNode) {
+			continue
+		}
+		if err := deviceCheck(ctx, d, image, user, g.RenderNode); err != nil {
+			fmt.Fprintf(out, "note: the model runtime cannot open %s (%s), so models run on the CPU.\n"+
+				"  sudo hobkeep system install gives it access; see docs/gpu.md\n", g.RenderNode, g.Model)
+			continue
+		}
+		names = append(names, g.Model)
+		p.RenderNodes = append(p.RenderNodes, g.RenderNode)
+	}
+	if len(names) == 0 {
+		return gpuPick{}
+	}
+	p.Name, p.Vendor = strings.Join(names, ", ")+" (Vulkan, experimental)", hardware.VendorAMD
+	return p
+}
+
+// pickNVIDIA returns the names of the NVIDIA GPUs models run on, or "".
+func pickNVIDIA(ctx context.Context, d Docker, out io.Writer, r hardware.Report) string {
 	var names []string
 	for _, g := range r.GPUs {
 		if g.Vendor != hardware.VendorNVIDIA {
@@ -79,16 +152,13 @@ func hasCDI(ctx context.Context, d Docker, id string) bool {
 // the recommender worked out for this machine. A file the catalog does not
 // describe keeps the small default context, and on a GPU llama.cpp decides
 // how many layers fit.
-func tune(out io.Writer, root string, r hardware.Report, gpu bool, ms []Model) ([]Model, error) {
+func tune(out io.Writer, root string, r hardware.Report, vendor string, ms []Model) ([]Model, error) {
 	if len(ms) == 0 {
 		return ms, nil
 	}
-	if gpu {
-		// The stack drives NVIDIA GPUs only.
-		r.GPUs = slices.DeleteFunc(slices.Clone(r.GPUs), func(g hardware.GPU) bool { return g.Vendor != hardware.VendorNVIDIA })
-	} else {
-		r.GPUs = nil
-	}
+	gpu := vendor != ""
+	// The recommender sees only the GPUs the runtime drives.
+	r.GPUs = slices.DeleteFunc(slices.Clone(r.GPUs), func(g hardware.GPU) bool { return !gpu || g.Vendor != vendor })
 	cat, _, _, err := bundle.Catalog(root, time.Now())
 	if err != nil {
 		return nil, err

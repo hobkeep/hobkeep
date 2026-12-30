@@ -139,10 +139,6 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 // decodeBody reads one JSON object of at most api.MaxRequestBytes with no
 // unknown fields. An empty body decodes to the zero value.
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
-	return decodeBodyMax(w, r, v, api.MaxRequestBytes)
-}
-
-func decodeBodyMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if r.ContentLength != 0 {
 		mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if err != nil || mt != "application/json" {
@@ -150,7 +146,7 @@ func decodeBodyMax(w http.ResponseWriter, r *http.Request, v any, limit int64) b
 			return false
 		}
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, api.MaxRequestBytes))
 	if err != nil {
 		writeJSON(w, http.StatusRequestEntityTooLarge, api.ErrorResponse{Error: "request body too large"})
 		return false

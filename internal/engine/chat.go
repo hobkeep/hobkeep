@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"regexp"
 	"time"
@@ -173,12 +174,9 @@ func (s *Server) handleChatModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
-	var req api.ChatRequest
-	if !decodeBodyMax(w, r, &req, api.MaxChatBytes) {
-		return
-	}
-	if err := checkChat(req); err != nil {
-		writeJSON(w, http.StatusBadRequest, api.ErrorResponse{Error: err.Error()})
+	req, err := readChat(w, r)
+	if err != nil {
+		chatFail(w, err)
 		return
 	}
 	// Only these fields reach the model runner, whatever the page sent.
@@ -220,6 +218,27 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// readChat reads a conversation, which may be longer than other requests.
+func readChat(w http.ResponseWriter, r *http.Request) (api.ChatRequest, error) {
+	var req api.ChatRequest
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		return req, errChat{http.StatusUnsupportedMediaType, "Content-Type must be application/json"}
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, api.MaxChatBytes))
+	if err != nil {
+		return req, errChat{http.StatusRequestEntityTooLarge, "this chat is too long; start a new one"}
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return req, errChat{http.StatusBadRequest, "bad request body: " + err.Error()}
+	}
+	if err := checkChat(req); err != nil {
+		return req, errChat{http.StatusBadRequest, err.Error()}
+	}
+	return req, nil
 }
 
 func checkChat(req api.ChatRequest) error {

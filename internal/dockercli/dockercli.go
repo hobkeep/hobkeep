@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -58,6 +59,13 @@ func (c *Client) Stream(ctx context.Context, timeout time.Duration, w io.Writer,
 	// #nosec G204 -- fixed absolute binary; callers validate arguments.
 	cmd := exec.CommandContext(ctx, c.path, args...)
 	cmd.Env = Env()
+	// Docker's own helpers (credential helpers, compose) sit next to the
+	// real binary: on a Mac, inside Docker.app, which a fixed PATH misses.
+	if real, err := filepath.EvalSymlinks(c.path); err == nil {
+		if dir := filepath.Dir(real); dir != "/usr/bin" && dir != "/bin" {
+			cmd.Env[0] += string(os.PathListSeparator) + dir
+		}
+	}
 	var stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = w, &stderr, in
 	if err := cmd.Run(); err != nil {
@@ -74,6 +82,13 @@ func (c *Client) Logs(ctx context.Context, timeout time.Duration, args ...string
 	// #nosec G204 -- fixed absolute binary; callers validate arguments.
 	cmd := exec.CommandContext(ctx, c.path, append([]string{"logs", "--timestamps"}, args...)...)
 	cmd.Env = Env()
+	// Docker's own helpers (credential helpers, compose) sit next to the
+	// real binary: on a Mac, inside Docker.app, which a fixed PATH misses.
+	if real, err := filepath.EvalSymlinks(c.path); err == nil {
+		if dir := filepath.Dir(real); dir != "/usr/bin" && dir != "/bin" {
+			cmd.Env[0] += string(os.PathListSeparator) + dir
+		}
+	}
 	var out tail
 	cmd.Stdout, cmd.Stderr = &out, &out // one writer: exec keeps the order
 	if err := cmd.Run(); err != nil {

@@ -5,25 +5,26 @@ hobkeep ui
 ```
 
 This prints a link to open in your browser. Ctrl-C stops the page; the stack
-keeps running. The page can turn game mode on and off, open the chat, and
-shows:
+keeps running. The menu on the left has:
 
-- **An overview:** services, refused attempts to reach the internet, the
-  security check and the free space for models. Select one to go to its part
-  of the page.
-- **Attempts to reach the internet**, as a chart and a list, for the last 24
+- **Chat**, which opens the chat app in a new tab.
+- **Status:** one sentence that says how hobkeep is doing, the refused
+  attempts to reach the internet in the last 24 hours, the free space for
+  models, and the services, with any that need attention first. You can turn
+  game mode on and off here.
+- **Internet:** the refused attempts as a chart and a list, for the last 24
   hours, 7 days or 30 days. Filter by service or address, sort the list, or
   select a bar to list only that hour or day.
-- **Services**, with the ones that need attention first.
 - **Models**, and what fills the drive they are on.
-- **The security check**, worst results first. It runs only when you ask.
+- **Security:** the security check, worst results first. It runs only when
+  you ask. Until then, "All good" on the status page does not cover it.
 - **Logs**, by period, service, level and text. The page loads at most the
   last 500 lines of each service, and searches only those. Programs write
   levels in their own way, so "warnings and errors" is a guess: search
   everything before you conclude that nothing went wrong.
 
 For the speed and the load of the machine over time, turn on the
-[load charts](dashboards.md). A button then opens them.
+[load charts](dashboards.md). The status page then links to them.
 
 ## Security
 

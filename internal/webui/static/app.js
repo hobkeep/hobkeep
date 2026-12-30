@@ -57,26 +57,23 @@ const about = {
   "prometheus": "Collects the numbers for the load charts",
   "grafana": "Draws the load charts",
 };
-let paused = false;
+let paused = false, services = [], today = null, known = true;
+const fine = (s) => s.state === "running" && s.health !== "unhealthy";
 async function refresh() {
-  let services, game;
+  let game;
   try {
     [services, game] = await Promise.all([json("/v1/stack/status"), json("/v1/game")]);
+    known = true;
   } catch (e) {
-    $("state").textContent = "State not known";
+    known = false;
+    headline();
     throw e;
   }
   paused = game.paused;
-  const fine = (s) => s.state === "running" && s.health !== "unhealthy";
-  const up = services.filter(fine).length;
-  $("state").textContent = !services.length ? "Not running. Start it with: hobkeep up"
-    : paused ? "Game mode is on" + (game.reason ? " for " + game.reason : "") + ". AI requests are refused."
-    : up === services.length ? "Running" : up + " of " + services.length + " services are running well";
-  $("game").hidden = !services.length;
-  $("game").textContent = paused ? "Turn game mode off" : "Turn game mode on";
-  $("tile-services").textContent = services.length ? up + " of " + services.length : "None";
-  $("tile-services-note").textContent = !services.length ? "hobkeep is stopped" : up === services.length ? "All well" : "Needs a look";
-  $("tile-services-note").className = !services.length ? "" : up === services.length ? "good" : "warn";
+  $("game-state").textContent = paused ? "On" + (game.reason ? " for " + game.reason : "") + "." : "Off.";
+  $("game").textContent = paused ? "Turn off" : "Turn on";
+  $("rows").hidden = false;
+  $("services-title").hidden = !services.length;
   $("services").replaceChildren(...[...services].sort((a, b) => fine(a) - fine(b) || (a.service < b.service ? -1 : 1)).map((s) => {
     const tr = el("tr"), name = el("td", short(s.service)), state = el("td");
     if (about[short(s.service)]) name.append(el("small", about[short(s.service)]));
@@ -88,17 +85,36 @@ async function refresh() {
   const grafana = services.some((s) => s.service === "hobkeep-grafana" && s.state === "running");
   $("chat").hidden = !port;
   $("charts").hidden = !port || !grafana;
-  $("charts-hint").hidden = !services.length || grafana;
+  $("charts-hint").hidden = grafana;
   if (port) {
     $("chat").href = "http://chat.hobkeep.localhost:" + port[1] + "/";
     $("charts").href = "http://dash.hobkeep.localhost:" + port[1] + "/";
   }
   options($("service"), services.map((s) => s.service));
+  headline();
+}
+// headline says in a sentence how hobkeep is doing. It claims nothing that
+// has not been read: no attempts are mentioned until the log has loaded.
+function headline() {
+  const bad = services.filter((s) => !fine(s)).map((s) => short(s.service));
+  const fails = doc.results.filter((x) => x.status === "fail").length;
+  let say, lead = "";
+  if (!known) say = "hobkeep’s state is not known.";
+  else if (!services.length) { say = "hobkeep is not running."; lead = "Start it with: hobkeep up"; }
+  else if (paused) { say = "Paused for game mode."; lead = "AI requests are refused until you turn it off."; }
+  else if (bad.length) say = bad.length === 1 ? bad[0] + " needs a look." : bad.length + " services need a look.";
+  else if (fails) say = "The security check found " + plural(fails, "problem", "problems") + ".";
+  else if (!today) say = "All services are running.";
+  else say = "All good. " + (today.n ? plural(today.n, "attempt", "attempts") + " to get out, " + (today.n === 1 ? "refused." : "all refused.") : "Nothing tried to get out.");
+  if (!lead && today) lead = "What hobkeep’s services tried to reach on the internet in the last 24 hours" + (today.n ? ":" : ": nothing.");
+  if ($("state").textContent !== say) $("state").textContent = say; // read out only when it changes
+  $("lead").textContent = lead;
 }
 
 async function loadModels() {
   const m = await json("/v1/models");
   const known = new Map((m.catalog || []).flatMap((c) => (c.files || []).map((f) => [f.name, c])));
+  $("row-models").textContent = m.installed.length ? m.installed.length + " installed" : "None yet";
   list("models", m.installed.map((file) => {
     const c = known.get(file), li = el("li", c ? c.name : file);
     if (c) li.append(el("small", [(c.tasks || []).join(" and "), disk(c.files.reduce((n, f) => n + f.size, 0)), file].filter(Boolean).join(" · ")));
@@ -110,9 +126,9 @@ async function loadStorage() {
   $("disk-note").hidden = !s.error;
   $("disk-note").textContent = s.error || "";
   $("disk").hidden = !total;
-  $("tile-disk").textContent = total ? disk(v.free_bytes) : "–";
-  $("tile-disk-note").textContent = total ? "of " + disk(total) : "Not known";
-  $("tile-disk-note").className = "";
+  const over = total && (total - v.free_bytes) / total > 0.8; // storage.WarnAbove
+  $("row-disk").textContent = total ? disk(v.free_bytes) + " free" + (over ? ", the drive is over 80% full" : "") : "Not known";
+  $("row-disk").className = over ? "warn" : "";
   if (!total) return;
   const used = total - v.free_bytes, models = Math.min(s.installed_bytes, used);
   const full = Math.floor(100 * used / total);
@@ -129,10 +145,6 @@ async function loadStorage() {
     li.append(el("i", "", cls), n + " " + disk(b));
     return li;
   }));
-  if (used / total > 0.8) { // storage.WarnAbove
-    $("tile-disk-note").textContent += ", over 80% full";
-    $("tile-disk-note").className = "warn";
-  }
 }
 async function loadHardware() {
   const h = await json("/v1/hardware");
@@ -158,10 +170,8 @@ function slotsFor(days, now) {
 const slotName = (i) => (eg.days === 1
   ? eg.slots[i].toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })
   : eg.slots[i].toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }));
-let egressAsk = 0;
-async function loadEgress() {
-  const ask = ++egressAsk, days = Number($("egress-range").value), slots = slotsFor(days, new Date());
-  const events = [];
+async function attempts(days) {
+  const slots = slotsFor(days, new Date()), events = [];
   for (const l of await lines("/v1/egress?since=" + Math.ceil((Date.now() - slots[0]) / 1000))) {
     if (l.error) throw new Error(l.error);
     if (!l.event) continue;
@@ -169,14 +179,33 @@ async function loadEgress() {
     const slot = slots.findLastIndex((s) => s <= t);
     if (slot >= 0) events.push({ name: l.event.dest, from: l.event.client || l.event.source, n: l.event.count || 1, time: t, slot });
   }
+  return { slots, events };
+}
+// loadToday draws the small chart on the status page: always 24 hours.
+async function loadToday() {
+  const { slots, events } = await attempts(1);
+  const by = slots.map(() => 0);
+  for (const e of events) by[e.slot] += e.n;
+  today = { n: by.reduce((a, b) => a + b, 0) };
+  const max = Math.max(...by);
+  $("today").hidden = !max;
+  $("strip").setAttribute("aria-label", "Refused attempts per hour, " + max + " at most. Show the details");
+  $("strip").replaceChildren(...by.map((n) => {
+    const bar = el("span", undefined, n ? "" : "none");
+    if (n) bar.style.height = Math.max(6, 100 * n / max) + "%";
+    return bar;
+  }));
+  $("strip-from").textContent = slots[0].toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  headline();
+}
+let egressAsk = 0;
+async function loadEgress() {
+  const ask = ++egressAsk, days = Number($("egress-range").value), { slots, events } = await attempts(days);
   if (ask !== egressAsk) return; // the period changed while this loaded
   // Keep a selected bar on the same time when the hours move on.
   const was = eg.days === days && eg.picked >= 0 ? eg.slots[eg.picked].getTime() : 0;
   Object.assign(eg, { events, slots, days, picked: slots.findIndex((s) => s.getTime() === was), at: -1 });
   options($("egress-from"), events.map((e) => e.from));
-  const total = events.reduce((n, e) => n + e.n, 0);
-  $("tile-egress").textContent = total.toLocaleString();
-  $("tile-egress-note").textContent = $("egress-range").selectedOptions[0].text;
   drawEgress();
 }
 function drawEgress() {
@@ -383,10 +412,9 @@ function drawDoctor() {
     };
     return b;
   }));
-  const worst = ["fail", "warn"].find(count);
-  $("tile-doctor").textContent = worst ? count("fail") + count("warn") : count("pass") ? "OK" : "–";
-  $("tile-doctor-note").textContent = worst ? "to look at" + (count("fail") ? ", " + plural(count("fail"), "problem", "problems") : "") : count("skip") ? count("skip") + " not checked" : "Every check passed";
-  $("tile-doctor-note").className = worst ? words[worst][1] : count("skip") ? "" : "good";
+  const look = count("fail") + count("warn");
+  $("row-doctor").textContent = look ? look + " to look at" : count("skip") ? "Passed, " + count("skip") + " not checked" : "Passed";
+  headline();
   const order = Object.keys(words);
   const rows = doc.results.filter((x) => !doc.show || x.status === doc.show).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
   list("doctor", rows.map((x) => {
@@ -402,9 +430,12 @@ function drawDoctor() {
 function ended() {
   token = "";
   sessionStorage.removeItem("token");
-  $("main").hidden = $("chat").hidden = $("charts").hidden = $("game").hidden = $("tip").hidden = true;
+  show("status");
+  $("side").hidden = $("today").hidden = $("rows").hidden = $("tip").hidden = $("services-title").hidden = true;
+  $("services").replaceChildren();
   problems.clear();
   $("state").textContent = "Not connected";
+  $("lead").textContent = "";
   problem("This page is no longer connected. Run hobkeep ui again and open the new link.");
 }
 async function run(work, button) {
@@ -425,7 +456,10 @@ async function tick() {
     await run(refresh);
     if (token && $("log-follow").checked) await run(loadLogs);
     // Every minute, but not under someone's pointer.
-    if (token && ++ticks % 12 === 0 && eg.at < 0) await run(loadEgress);
+    if (token && ++ticks % 12 === 0) {
+      await run(loadToday);
+      if (token && eg.at < 0) await run(loadEgress);
+    }
   }
   if (token) setTimeout(tick, 5000);
 }
@@ -434,12 +468,21 @@ async function toggleGame() {
   await api(paused ? "/v1/game/resume" : "/v1/game/pause", { method: "POST", body: "{}" });
   await refresh();
 }
+function show(view, focus) {
+  for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== "view-" + view;
+  for (const b of document.querySelectorAll("#side button")) {
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+  sessionStorage.setItem("view", view);
+  point(-1);
+  scrollTo(0, 0);
+  if (view === "logs") $("logs").scrollTop = $("logs").scrollHeight;
+  if (focus) $("view-" + view).querySelector("h1").focus();
+}
 function wire() {
   $("game").onclick = () => run(toggleGame, $("game"));
   $("check").onclick = () => run(check, $("check"));
-  for (const b of document.querySelectorAll("#tiles button")) {
-    b.onclick = () => $(b.dataset.to).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }
+  for (const b of document.querySelectorAll("button[data-view]")) b.onclick = () => show(b.dataset.view, true);
 
   $("egress-range").onchange = () => run(loadEgress);
   $("egress-from").onchange = $("egress-find").oninput = drawEgress;
@@ -486,10 +529,12 @@ async function start() {
   }
   token = sessionStorage.getItem("token") || "";
   if (!token) return ended();
-  $("main").hidden = false;
+  $("side").hidden = false;
   wire();
+  const view = sessionStorage.getItem("view");
+  show($("view-" + view) ? view : "status");
   await tick();
-  for (const f of [loadModels, loadStorage, loadHardware, loadEgress, loadLogs]) if (token) run(f);
+  for (const f of [loadToday, loadModels, loadStorage, loadHardware, loadEgress, loadLogs]) if (token) run(f);
 }
 // A new link opened in this tab changes only the part after the #.
 addEventListener("hashchange", () => location.reload());

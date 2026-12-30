@@ -29,6 +29,7 @@ func newUpCmd(o *options) *cobra.Command {
 		dash   bool
 
 		linuxBinary string
+		noOpen      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "up",
@@ -107,11 +108,29 @@ func newUpCmd(o *options) *cobra.Command {
 			if res.DashPassword != "" {
 				fmt.Fprintf(w, "\nDashboards login (change the password after signing in):\n  User:     admin\n  Password: %s\n", res.DashPassword)
 			}
-			return nil
+			// A person at a desktop gets chat and the dashboard opened for
+			// them; scripts, SSH and CI get the links above.
+			opener := ""
+			if !noOpen {
+				opener = browserOpener(isTerminal(w), os.Getenv)
+			}
+			if opener == "" {
+				return nil
+			}
+			fmt.Fprintln(w)
+			if err := openPage(cmd.Context(), opener, res.ChatURL, false); err == nil {
+				if res.Bootstrapped {
+					fmt.Fprintln(w, "Chat is open in your browser: sign in with the email and password above.")
+				} else {
+					fmt.Fprintln(w, "Chat is open in your browser.")
+				}
+			}
+			return serveDashboard(cmd.Context(), o, 0, w, opener)
 		},
 	}
 	cmd.Flags().BoolVar(&dash, "dashboards", false, "run Prometheus and Grafana too; remembered until --dashboards=false")
 	cmd.Flags().IntVar(&port, "port", stack.DefaultPort(), "loopback port for hobkeep-edge")
+	cmd.Flags().BoolVar(&noOpen, "no-open", false, "do not open chat and the dashboard in the browser (also: "+EnvNoBrowser+"=1)")
 	cmd.Flags().StringVar(&linuxBinary, "linux-binary", "", "macOS: hobkeep's linux/arm64 build, for the containers")
 	cmd.Flags().StringVar(&subnet, "subnet", stack.DefaultSubnet.String(), "IPv4 /24 for the internal network")
 	cmd.Flags().StringVar(&email, "admin-email", "admin@hobkeep.localhost", "Open WebUI admin login, used on first start")

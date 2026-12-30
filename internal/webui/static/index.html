@@ -9,24 +9,38 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
-<header>
-  <h1>hobkeep</h1>
-  <p id="state" role="status">Connecting…</p>
-  <a id="charts" class="button" target="_blank" rel="noopener noreferrer" hidden>Open load charts</a>
-  <button id="game" type="button" hidden></button>
-  <a id="chat" class="button main" target="_blank" rel="noopener noreferrer" hidden>Open chat</a>
-</header>
-<p id="problem" role="alert" hidden></p>
-<main id="main" hidden>
-  <nav id="tiles" aria-label="Overview">
-    <button type="button" data-to="services-card"><span>Services running</span><strong id="tile-services">–</strong><small id="tile-services-note"></small></button>
-    <button type="button" data-to="egress-card"><span>Internet attempts refused</span><strong id="tile-egress">–</strong><small id="tile-egress-note"></small></button>
-    <button type="button" data-to="doctor-card"><span>Security check</span><strong id="tile-doctor">–</strong><small id="tile-doctor-note">Not run yet</small></button>
-    <button type="button" data-to="models-card"><span>Free space for models</span><strong id="tile-disk">–</strong><small id="tile-disk-note"></small></button>
-  </nav>
-
-  <section class="wide" id="egress-card">
-    <h2>Attempts to reach the internet</h2>
+<nav id="side" aria-label="Main" hidden>
+  <strong>hobkeep</strong>
+  <div>
+    <a id="chat" target="_blank" rel="noopener noreferrer" hidden>Chat <span aria-hidden="true">↗</span><span class="sr">, opens in a new tab</span></a>
+    <button type="button" data-view="status">Status</button>
+    <button type="button" data-view="internet">Internet</button>
+    <button type="button" data-view="models">Models</button>
+    <button type="button" data-view="security">Security</button>
+    <button type="button" data-view="logs">Logs</button>
+  </div>
+</nav>
+<main>
+  <p id="problem" role="alert" hidden></p>
+  <section class="view" id="view-status">
+    <h1 tabindex="-1" id="state" role="status">Connecting…</h1>
+    <p class="lead" id="lead"></p>
+    <div id="today" hidden>
+      <button type="button" id="strip" data-view="internet"></button>
+      <p class="ends"><span id="strip-from"></span><span>Now</span></p>
+    </div>
+    <dl id="rows" hidden>
+      <div><dt>Models</dt><dd><button type="button" class="link" data-view="models" id="row-models">–</button></dd></div>
+      <div><dt>Space for models</dt><dd id="row-disk">–</dd></div>
+      <div><dt>Security check</dt><dd><button type="button" class="link" data-view="security" id="row-doctor">Not run yet</button></dd></div>
+      <div><dt>Game mode</dt><dd><span id="game-state"></span> <button type="button" class="link" id="game"></button></dd></div>
+      <div><dt>Speed and load over time</dt><dd><a id="charts" target="_blank" rel="noopener noreferrer" hidden>Open the charts</a><span id="charts-hint">Turn on with: hobkeep up --dashboards</span></dd></div>
+    </dl>
+    <h2 id="services-title" hidden>Services</h2>
+    <table><tbody id="services"></tbody></table>
+  </section>
+  <section class="view" id="view-internet" hidden>
+    <h1 tabindex="-1">Attempts to reach the internet</h1>
     <p class="note">What hobkeep's containers tried and was refused.</p>
     <div class="filters">
       <label>Period <select id="egress-range"><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></label>
@@ -36,13 +50,13 @@
     </div>
     <div class="split">
       <div>
-        <h3 id="egress-sum"></h3>
+        <h2 id="egress-sum"></h2>
         <div id="egress-chart" class="chart" tabindex="0" role="group" aria-describedby="egress-help"></div>
         <p class="note" id="egress-help">Select a bar to list only that time. With the keyboard: arrow keys, then Enter.</p>
         <details><summary>Show the numbers</summary><div class="scroll short"><table><thead><tr><th>Time</th><th class="num">Refused</th></tr></thead><tbody id="egress-numbers"></tbody></table></div></details>
       </div>
       <div>
-        <h3 id="egress-list-title"></h3>
+        <h2 id="egress-list-title"></h2>
         <div class="scroll"><table id="egress-table"><thead><tr>
           <th data-sort="name"><button type="button">Address</button></th>
           <th data-sort="from"><button type="button">Service</button></th>
@@ -52,27 +66,19 @@
       </div>
     </div>
   </section>
-
-  <section id="services-card">
-    <h2>Services</h2>
-    <table><tbody id="services"></tbody></table>
-    <p class="note" id="charts-hint" hidden>For speed and load over time, turn on the load charts: hobkeep up --dashboards</p>
-  </section>
-
-  <section id="models-card">
-    <h2>Models on this computer</h2>
+  <section class="view" id="view-models" hidden>
+    <h1 tabindex="-1">Models on this computer</h1>
     <ul id="models"></ul>
     <div id="disk" hidden>
-      <h3 id="disk-title"></h3>
+      <h2 id="disk-title"></h2>
       <div id="disk-bar" role="img"></div>
       <ul id="disk-key"></ul>
     </div>
     <p class="note" id="disk-note" hidden></p>
     <p class="note" id="hardware"></p>
   </section>
-
-  <section class="wide" id="doctor-card">
-    <h2>Security check</h2>
+  <section class="view" id="view-security" hidden>
+    <h1 tabindex="-1">Security check</h1>
     <div class="filters">
       <button id="check" type="button">Run the check</button>
       <div id="doctor-filter" role="group" aria-label="Show"></div>
@@ -80,9 +86,8 @@
     </div>
     <ul id="doctor"></ul>
   </section>
-
-  <section class="wide" id="logs-card">
-    <h2>Logs</h2>
+  <section class="view" id="view-logs" hidden>
+    <h1 tabindex="-1">Logs</h1>
     <div class="filters">
       <label>Period <select id="log-range"><option value="600">Last 10 minutes</option><option value="3600" selected>Last hour</option><option value="86400">Last 24 hours</option><option value="">All kept</option></select></label>
       <label>Service <select id="service"><option value="">All</option></select></label>

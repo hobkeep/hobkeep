@@ -98,14 +98,22 @@ const ProbeContainerName = "hobkeep-doctor-probe"
 // probeEgress runs the probe on both of hobkeep's networks. Only the edge is
 // on the ingress network, which Docker does not call internal, so what its
 // options promise has to be tried: Docker Desktop ignores them.
-func probeEgress(ctx context.Context, d stack.Docker, cs []Container) Result {
+//
+// With native models (macOS), the ingress network has a way out by design
+// of Docker Desktop, and what must hold is that hobkeep-edge, its only
+// container, has none: the probe runs in the edge's own network namespace.
+func probeEgress(ctx context.Context, d stack.Docker, cs []Container, native bool) Result {
 	var last Result
-	for _, network := range []string{stack.NetCore, stack.NetIngress} {
+	second := stack.NetIngress
+	if native {
+		second = "container:" + stack.ServiceEdge
+	}
+	for _, network := range []string{stack.NetCore, second} {
 		if last = probeNetwork(ctx, d, cs, network); last.Status != Pass {
 			return last
 		}
 	}
-	last.Detail = "every attempt from " + stack.NetCore + " and " + stack.NetIngress + " failed (TCP, direct DNS, resolver)"
+	last.Detail = "every attempt from " + stack.NetCore + " and " + strings.TrimPrefix(second, "container:") + " failed (TCP, direct DNS, resolver)"
 	return last
 }
 
@@ -129,12 +137,15 @@ func probeNetwork(ctx context.Context, d stack.Docker, cs []Container, network s
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	name := ProbeContainerName + "-" + hex.EncodeToString(b)
-	out, err := d.Run(ctx, 2*time.Minute, "run", "--rm", "--name", name,
-		"--network", network, "--dns", dnsIP,
+	args := []string{"run", "--rm", "--name", name, "--network", network}
+	if !strings.HasPrefix(network, "container:") { // a shared namespace keeps its resolver
+		args = append(args, "--dns", dnsIP)
+	}
+	out, err := d.Run(ctx, 2*time.Minute, append(args,
 		"--user", "65532:65532", "--cap-drop", "ALL", "--read-only",
 		"--security-opt", "no-new-privileges:true", "--pids-limit", "64", "--memory", "64m",
 		"--label", stack.LabelManaged+"=true",
-		"--", image, "doctor", "probe-egress")
+		"--", image, "doctor", "probe-egress")...)
 	if err != nil {
 		return result(id, title, Warn, "the probe did not run: "+firstLine(err.Error()), "")
 	}

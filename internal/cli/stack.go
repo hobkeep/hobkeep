@@ -158,6 +158,10 @@ func newDownCmd(o *options) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The models stop first, so they do not chase an edge that is gone.
+			if err := stopNative(cmd.Context()); err != nil {
+				return err
+			}
 			if err := stack.Down(cmd.Context(), d, root); err != nil {
 				return err
 			}
@@ -189,6 +193,9 @@ func newStatusCmd(o *options) *cobra.Command {
 				if rows, err = stack.Status(cmd.Context(), d); err != nil {
 					return err
 				}
+			}
+			if r, ok := nativeStatus(cmd.Context()); ok {
+				rows = append(rows, r)
 			}
 			if asJSON {
 				if rows == nil {

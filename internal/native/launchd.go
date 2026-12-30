@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -107,3 +108,34 @@ func launchctl(ctx context.Context, args ...string) error {
 	}
 	return nil
 }
+
+// AgentState is the LaunchAgent's state as launchd reports it: "running",
+// another launchd state, or "" when it is not loaded.
+func AgentState(ctx context.Context) string {
+	out, err := exec.CommandContext(ctx, "/bin/launchctl", "print", "gui/"+strconv.Itoa(os.Getuid())+"/"+AgentLabel).Output() // #nosec G204 -- fixed program and label
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(line), " = "); ok && k == "state" {
+			return v
+		}
+	}
+	return "unknown"
+}
+
+// Agent is the LaunchAgent as uninstall sees it.
+type Agent struct{}
+
+// Installed reports whether the plist exists or the agent is loaded.
+func (Agent) Installed(ctx context.Context) bool {
+	if p, err := AgentPath(); err == nil {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return AgentState(ctx) != ""
+}
+
+// Remove stops the agent and deletes its plist.
+func (Agent) Remove(ctx context.Context) error { return StopAgent(ctx) }

@@ -74,6 +74,11 @@ type Env struct {
 	Docker stack.Docker
 	// WSLConf reads /etc/wsl.conf; nil when not inside WSL.
 	WSLConf func() ([]byte, error)
+	// Native means models run outside Docker (macOS): the egress probe
+	// tries hobkeep-edge's namespace instead of the ingress network, and
+	// NativeChecks are added.
+	Native       bool
+	NativeChecks func(context.Context) []Result
 	// SkipEgress leaves out the live egress probe.
 	SkipEgress bool
 	Now        func() time.Time
@@ -91,6 +96,9 @@ func Run(ctx context.Context, env Env) Report {
 	r.Results = append(r.Results, checkWSL(env.WSLConf))
 	if !env.NoDocker {
 		r.Results = append(r.Results, checkDocker(ctx, env)...)
+	}
+	if env.NativeChecks != nil {
+		r.Results = append(r.Results, env.NativeChecks(ctx)...)
 	}
 	return r
 }

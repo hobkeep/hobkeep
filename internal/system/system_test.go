@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/hobkeep/hobkeep/internal/hardware"
 )
 
 // fakeHost applies the effect of the account tools to a fake /etc, so
@@ -346,7 +348,10 @@ func TestGPUAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := fmt.Sprintf(`SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/setfacl -m u:%d:rw $devnode"`, svc.UID)
-	if !strings.Contains(string(rule), want+"\n") || strings.Count(string(rule), "RUN+=") != 1 {
+	arc := fmt.Sprintf(`SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{vendor}=="0x8086", ATTRS{device}=="%s", RUN+="/usr/bin/setfacl -m u:%d:rw $devnode"`,
+		strings.Join(hardware.ArcDeviceIDs(), "|"), svc.UID)
+	if !strings.Contains(string(rule), want+"\n") || !strings.Contains(string(rule), arc+"\n") || !strings.Contains(arc, "0x56a0|") ||
+		strings.Count(string(rule), "RUN+=") != 2 {
 		t.Fatalf("rule:\n%s", rule)
 	}
 	if !slices.Contains(f.calls, "udevadm control --reload") || !slices.Contains(f.calls, "udevadm trigger --subsystem-match=drm --action=change") {

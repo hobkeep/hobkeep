@@ -45,7 +45,7 @@ func probesFor(goos string, wsl bool) []Probe {
 	return nil
 }
 
-var sysfsGPUFiles = []string{"vendor", "device", "class", "uevent", "mem_info_vram_total", "mem_info_vram_used"}
+var sysfsGPUFiles = []string{"vendor", "device", "class", "uevent", "mem_info_vram_total", "mem_info_vram_used", "resource"}
 
 // Capture writes the raw output of every probe and file Detect reads into
 // dir, scrubbed of identifiers, so it can be replayed as a test fixture or

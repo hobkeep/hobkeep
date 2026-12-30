@@ -355,7 +355,17 @@ func sysfsGPUs(fsys fs.FS) []GPU {
 			g.RenderNode = renderNode(fsys, dev)
 		case "0x8086":
 			g.Vendor = VendorIntel
-			g.Model = "Intel GPU (" + g.Model + ")"
+			if c, ok := arcCards[read("device")]; ok {
+				g.Model = c.Name
+				res, _ := fs.ReadFile(fsys, path.Join(dev, "resource"))
+				if len(res) > 4096 {
+					res = nil
+				}
+				g.MemoryBytes = arcMemory(c, string(res))
+				g.RenderNode = renderNode(fsys, dev)
+			} else {
+				g.Model = "Intel GPU (" + g.Model + ")"
+			}
 		default:
 			continue
 		}

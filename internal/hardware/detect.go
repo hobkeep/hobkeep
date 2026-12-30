@@ -162,7 +162,7 @@ func (d *detector) mergeSysfsGPUs(found []GPU) {
 		case VendorAMD:
 			g.Usable, g.Reason = amdUsable(g, d.src.GOARCH)
 		case VendorIntel:
-			g.Reason = "Intel GPUs are not supported yet; models will run on the CPU"
+			g.Usable, g.Reason = intelUsable(g, d.src.GOARCH)
 		}
 		d.r.GPUs = append(d.r.GPUs, g)
 	}

@@ -56,6 +56,9 @@ func TestPickGPU(t *testing.T) {
 	nv := hardware.GPU{Vendor: hardware.VendorNVIDIA, Model: "RTX 5060 Ti", Usable: true}
 	noDriver := hardware.GPU{Vendor: hardware.VendorNVIDIA, Model: "RTX 3060", Reason: "no driver"}
 	amd := hardware.GPU{Vendor: "amd", Model: "RX 7900 XT", Usable: true, RenderNode: "/dev/dri/renderD128"}
+	arc := hardware.GPU{Vendor: hardware.VendorIntel, Model: "Intel Arc B580", MemoryBytes: 12 << 30, Usable: true, RenderNode: "/dev/dri/renderD128"}
+	igpu := hardware.GPU{Vendor: hardware.VendorIntel, Model: "Intel GPU (device 0x9bc5)", Reason: "only discrete Intel Arc GPUs are supported"}
+	arcNoDriver := hardware.GPU{Vendor: hardware.VendorIntel, Model: "Intel Arc A770", MemoryBytes: 16 << 30, Reason: "neither the i915 nor the xe driver is loaded"}
 	oldCheck := deviceCheck
 	t.Cleanup(func() { deviceCheck = oldCheck })
 	deviceCheck = func(_ context.Context, _ Docker, image, user, node string) error {
@@ -76,6 +79,11 @@ func TestPickGPU(t *testing.T) {
 		{"none", nil, infoDocker{devices: cdi}, "amd64", "", ""},
 		{"amd", []hardware.GPU{amd}, infoDocker{devices: cdi}, "amd64", "RX 7900 XT (Vulkan, experimental)", ""},
 		{"nvidia first", []hardware.GPU{amd, nv}, infoDocker{devices: cdi}, "amd64", "RTX 5060 Ti", ""},
+		{"intel arc", []hardware.GPU{igpu, arc}, infoDocker{devices: cdi}, "amd64", "Intel Arc B580 (Vulkan, experimental)", ""},
+		{"amd before intel", []hardware.GPU{arc, amd}, infoDocker{devices: cdi}, "amd64", "RX 7900 XT (Vulkan, experimental)", ""},
+		{"integrated intel says nothing", []hardware.GPU{igpu}, infoDocker{devices: cdi}, "amd64", "", ""},
+		{"arc unusable", []hardware.GPU{arcNoDriver}, infoDocker{devices: cdi}, "amd64", "", "xe driver"},
+		{"arc on arm64", []hardware.GPU{arc}, infoDocker{devices: cdi}, "arm64", "", "amd64 only"},
 		{"amd on arm64", []hardware.GPU{amd}, infoDocker{devices: cdi}, "arm64", "", "amd64 only"},
 		{"amd unusable", []hardware.GPU{{Vendor: "amd", Model: "RX 580", Reason: "the amdgpu driver is not loaded"}}, infoDocker{devices: cdi}, "amd64", "", "amdgpu"},
 		{"no driver", []hardware.GPU{noDriver}, infoDocker{devices: cdi}, "amd64", "", "no driver"},

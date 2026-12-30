@@ -1,0 +1,28 @@
+gpu "Intel Arc B580" budget 10.50 GiB at 456 GB/s; ram budget 56.69 GiB; unified false
+pick chat   qwen3.6-35b-a3b-q4_k_m on gpu+ram-moe, kv f16, 16k ctx, 46 tok/s, score 0.749
+pick coding qwen3.6-35b-a3b-q4_k_m on gpu+ram-moe, kv f16, 32k ctx, 42 tok/s, score 0.710
+merged false
+  chat   qwen3.5-2b-q4_k_m        gpu              144 tok/s  ok
+  chat   qwen3.5-4b-q4_k_m        gpu               82 tok/s  ok
+  chat   qwen3.5-9b-q4_k_m        gpu               44 tok/s  ok
+  chat   qwen3.5-9b-q8_0          gpu               27 tok/s  ok
+  chat   gemma4-12b-q4_k_m        gpu               29 tok/s  ok
+  chat   gpt-oss-20b-mxfp4        gpu+ram-moe       24 tok/s  ok
+  chat   qwen3.6-35b-a3b-q4_k_m   gpu+ram-moe       46 tok/s  ok
+  chat   qwen3.6-35b-a3b-q3_k_m   gpu+ram-moe       70 tok/s  ok
+  chat   qwen3.8-27b-iq3_xxs      cpu                2 tok/s  about 2 tok/s, under the 10 tok/s floor for chat
+  chat   qwen3.8-27b-q4_k_m       cpu                2 tok/s  about 2 tok/s, under the 10 tok/s floor for chat
+  chat   qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  chat   flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted
+  coding qwen3.5-2b-q4_k_m        gpu              119 tok/s  ok
+  coding qwen3.5-4b-q4_k_m        gpu               71 tok/s  ok
+  coding qwen3.5-9b-q4_k_m        gpu               40 tok/s  ok
+  coding qwen3.5-9b-q8_0          gpu               27 tok/s  ok
+  coding gemma4-12b-q4_k_m        gpu               29 tok/s  ok
+  coding gpt-oss-20b-mxfp4        gpu+ram-moe       23 tok/s  ok
+  coding qwen3.6-35b-a3b-q4_k_m   gpu+ram-moe       42 tok/s  ok
+  coding qwen3.6-35b-a3b-q3_k_m   gpu+ram-moe       60 tok/s  ok
+  coding qwen3.8-27b-iq3_xxs      cpu                2 tok/s  about 2 tok/s, under the 15 tok/s floor for coding
+  coding qwen3.8-27b-q4_k_m       cpu                1 tok/s  about 1 tok/s, under the 15 tok/s floor for coding
+  coding qwen3.8-27b-q2_k         won't run          0 tok/s  below 3-bit
+  coding flash-next-q4_k_m        won't run          0 tok/s  licence Qwen-Community-1.0 not accepted

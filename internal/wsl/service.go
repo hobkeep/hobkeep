@@ -31,7 +31,8 @@ const (
 
 // linuxPin is set when a release is built: "SHA256:SIZE" of the Linux
 // binary of the same release and architecture. The signed hobkeep.exe
-// vouches for it, as it does for the image.
+// vouches for it, as it does for the image; so does the macOS build, which
+// bakes that binary into the containers.
 var linuxPin = ""
 
 // BinaryPin is the Linux binary that belongs to this hobkeep.exe.

@@ -51,17 +51,27 @@ a way out, and Open WebUI notices no difference.
 
 Outside a container the runtime would have your account's rights, so:
 
-- **Sandbox:** it runs under `sandbox-exec` with a deny-by-default profile. It
-  may read its own program files and the models folder, use the GPU, and listen
-  on 127.0.0.1. No outgoing connections, no access to your files, no other
-  programs. Apple calls `sandbox-exec` deprecated, but macOS still ships it.
-  hobkeep tests the sandbox before starting the runtime and refuses to start
-  without it.
+- **Sandbox:** it runs under `sandbox-exec` with a deny-by-default profile
+  (`internal/native/sandbox.go`). It may read its own programs, the models and
+  its config, use the GPU and Metal's shader caches, write its own temporary
+  folder, listen and connect on 127.0.0.1, and stop its own processes. No other
+  connections, no name lookups (DNS can carry data out), no other files: not
+  even the rest of your temporary and cache folders, which hold other apps'
+  files. Apple calls `sandbox-exec` deprecated, but macOS still ships it.
+- **Self-test:** before every start, hobkeep runs its own binary inside the
+  same profile and checks that the internet, name lookups and a secret file are
+  blocked and that 127.0.0.1 is not. If anything is off it refuses to start.
+  The self-test found the one hole an early profile had: it opened all of
+  `/private/var/folders`.
 - **Key:** it accepts only requests with the generated upstream key, because
   any program on the Mac can reach a port on 127.0.0.1.
 - **Pinned files:** the same llama-swap (v275) and llama.cpp (b12464) versions
-  as on Linux, from their GitHub releases, checked against SHA-256 hashes in
-  `lock.json` and downloaded through the logged downloader.
+  as on Linux, from their GitHub releases, checked against SHA-256 hashes
+  (`internal/native/pins.go`) and downloaded through the logged downloader.
+  Neither has a developer signature, only an ad-hoc one, so the hash is the
+  only link to the release. Archives are unpacked through `os.Root`: no entry
+  can land outside the folder, and links out, hard links and devices are
+  refused.
 
 There is no separate service user, unlike on Linux. A compromised engine would
 have your account's rights.

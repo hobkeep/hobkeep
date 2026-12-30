@@ -44,6 +44,9 @@ const (
 	// rootless Docker and gives the container only the GPU device nodes
 	// and driver libraries, with no extra capability.
 	NVIDIADevice = "nvidia.com/gpu=all"
+	// imageRuntimeVulkan is the runtime's Vulkan build, for AMD GPUs; the
+	// same llama-swap and llama.cpp versions again.
+	imageRuntimeVulkan = "llama-swap-vulkan"
 
 	runtimePort = 8080
 	webuiPort   = 8080
@@ -85,6 +88,9 @@ type Params struct {
 	Models []Model
 	// NVIDIA runs the CUDA runtime image with the GPU attached.
 	NVIDIA bool
+	// RenderNodes runs the Vulkan runtime image with these DRM render
+	// nodes (and nothing else from /dev) attached, for AMD GPUs.
+	RenderNodes []string
 	// Dashboards adds Prometheus and Grafana.
 	Dashboards bool
 	// Bootstrap is the first start of Open WebUI: its admin account is
@@ -136,8 +142,16 @@ func (p Params) validate() error {
 		}
 		seen[m.Name] = true
 	}
-	if p.Native && p.NVIDIA {
-		return errors.New("a native runtime has no NVIDIA container")
+	if p.Native && (p.NVIDIA || len(p.RenderNodes) > 0) {
+		return errors.New("a native runtime has no GPU container")
+	}
+	if p.NVIDIA && len(p.RenderNodes) > 0 {
+		return errors.New("the runtime drives NVIDIA or AMD GPUs, not both")
+	}
+	for _, n := range p.RenderNodes {
+		if !renderNodeRE.MatchString(n) {
+			return fmt.Errorf("bad render node %q", n)
+		}
 	}
 	if p.Bootstrap && p.AdminEmail == "" {
 		return errors.New("bootstrap needs an admin email")
@@ -276,6 +290,15 @@ func Generate(p Params) (*Files, error) {
 		// The image asks the legacy NVIDIA runtime hook for every GPU; CDI
 		// already attached them, so the hook must do nothing.
 		rt["environment"] = map[string]string{"HOME": "/tmp", "NVIDIA_VISIBLE_DEVICES": "void"}
+	}
+	if len(p.RenderNodes) > 0 {
+		rt["image"] = p.Lock.Images[imageRuntimeVulkan].Ref
+		var devs []string
+		for _, n := range p.RenderNodes {
+			// rw, not rwm: the container cannot create device nodes.
+			devs = append(devs, n+":"+n+":rw")
+		}
+		rt["devices"] = devs
 	}
 	rt["healthcheck"] = map[string]any{"disable": true}
 	rt["depends_on"] = []string{ServiceDNS}

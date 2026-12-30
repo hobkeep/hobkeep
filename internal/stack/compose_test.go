@@ -56,12 +56,16 @@ func TestGolden(t *testing.T) {
 		bootstrap bool
 		nvidia    bool
 		dash      bool
-	}{{"steady", false, false, false}, {"bootstrap", true, false, true}, {"nvidia", false, true, false}, {"dashboards", false, false, true}} {
+		amd       bool
+	}{{"steady", false, false, false, false}, {"bootstrap", true, false, true, false}, {"nvidia", false, true, false, false}, {"dashboards", false, false, true, false}, {"amd", false, false, false, true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := testParams(t)
 			p.Bootstrap, p.Dashboards = tc.bootstrap, tc.dash
 			if p.NVIDIA = tc.nvidia; tc.nvidia {
 				p.Models[0].Flags = []string{"--n-gpu-layers", "999", "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"}
+			}
+			if tc.amd {
+				p.RenderNodes = []string{"/dev/dri/renderD128"}
 			}
 			f, err := Generate(p)
 			if err != nil {
@@ -94,10 +98,13 @@ func TestGolden(t *testing.T) {
 // no future change to the generator can quietly weaken it.
 func TestBaseline(t *testing.T) {
 	linuxPaths(t)
-	for _, tc := range []struct{ bootstrap, nvidia bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+	for _, tc := range []struct{ bootstrap, nvidia, amd bool }{{false, false, false}, {true, false, false}, {false, true, false}, {true, true, false}, {false, false, true}} {
 		bootstrap := tc.bootstrap
 		p := testParams(t)
 		p.Bootstrap, p.NVIDIA = bootstrap, tc.nvidia
+		if tc.amd {
+			p.RenderNodes = []string{"/dev/dri/renderD128", "/dev/dri/renderD129"}
+		}
 		f, err := Generate(p)
 		if err != nil {
 			t.Fatal(err)
@@ -137,10 +144,22 @@ func TestBaseline(t *testing.T) {
 					fail("%s set", k)
 				}
 			}
-			// The GPU goes to the runtime, through CDI, and nowhere else.
+			// The GPU goes to the runtime, through CDI or as render nodes
+			// only (no "m": no mknod), and nowhere else.
 			devs, _ := s["devices"].([]any)
-			if want := tc.nvidia && name == ServiceRuntime; want != (len(devs) == 1 && devs[0] == NVIDIADevice) || (!want && len(devs) > 0) {
-				fail("devices %v", devs)
+			switch {
+			case name != ServiceRuntime || (!tc.nvidia && !tc.amd):
+				if len(devs) > 0 {
+					fail("devices %v", devs)
+				}
+			case tc.nvidia:
+				if len(devs) != 1 || devs[0] != NVIDIADevice {
+					fail("devices %v", devs)
+				}
+			case tc.amd:
+				if len(devs) != 2 || devs[0] != "/dev/dri/renderD128:/dev/dri/renderD128:rw" || devs[1] != "/dev/dri/renderD129:/dev/dri/renderD129:rw" {
+					fail("devices %v", devs)
+				}
 			}
 			img, _ := s["image"].(string)
 			if img != p.RuntimeImage && !strings.Contains(img, "@sha256:") {
@@ -253,5 +272,20 @@ func TestNative(t *testing.T) {
 	p.NVIDIA = true
 	if _, err := Generate(p); err == nil {
 		t.Fatal("native with NVIDIA accepted")
+	}
+	p.NVIDIA, p.RenderNodes = false, []string{"/dev/dri/renderD128"}
+	if _, err := Generate(p); err == nil {
+		t.Fatal("native with render nodes accepted")
+	}
+	p.Native = false
+	for _, bad := range []string{"/dev/dri/card0", "/dev/mem", "/dev/dri/renderD128:/dev/mem", "/dev/dri/renderD12"} {
+		p.RenderNodes = []string{bad}
+		if _, err := Generate(p); err == nil {
+			t.Errorf("render node %q accepted", bad)
+		}
+	}
+	p.NVIDIA, p.RenderNodes = true, []string{"/dev/dri/renderD128"}
+	if _, err := Generate(p); err == nil {
+		t.Error("NVIDIA and AMD together accepted")
 	}
 }

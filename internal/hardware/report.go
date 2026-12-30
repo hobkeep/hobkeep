@@ -83,6 +83,9 @@ type GPU struct {
 	CUDAVersion   string `json:"cuda_version,omitempty"`
 	ComputeCap    string `json:"compute_capability,omitempty"`
 	Metal         string `json:"metal,omitempty"`
+	// RenderNode is the GPU's DRM render node on Linux, such as
+	// /dev/dri/renderD128: the unprivileged compute interface Vulkan uses.
+	RenderNode string `json:"render_node,omitempty"`
 	// Usable is false when the GPU was found but hobkeep cannot use it
 	// (for example no driver); Reason says why.
 	Usable bool   `json:"usable"`

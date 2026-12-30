@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/machines/*/expected.json")
@@ -147,7 +148,8 @@ func TestLinuxAMDGPU(t *testing.T) {
 	if r.CPU.PhysicalCores != 8 || r.CPU.LogicalCores != 16 {
 		t.Errorf("cpu = %+v", r.CPU)
 	}
-	if len(r.GPUs) != 1 || r.GPUs[0].Vendor != VendorAMD || r.GPUs[0].Usable || r.GPUs[0].MemoryBytes != 21458059264 {
+	if len(r.GPUs) != 1 || r.GPUs[0].Vendor != VendorAMD || !r.GPUs[0].Usable || r.GPUs[0].MemoryBytes != 21458059264 ||
+		r.GPUs[0].Driver != "amdgpu" || r.GPUs[0].RenderNode != "/dev/dri/renderD128" {
 		t.Errorf("gpus = %+v", r.GPUs)
 	}
 	want := map[string]struct {
@@ -222,5 +224,44 @@ func TestDetectLive(t *testing.T) {
 	}
 	if len(r.Disks) == 0 {
 		t.Error("no disks detected")
+	}
+}
+
+func TestAMDUsable(t *testing.T) {
+	ok := GPU{Vendor: VendorAMD, Driver: "amdgpu", RenderNode: "/dev/dri/renderD128", MemoryBytes: 8 << 30}
+	if u, why := amdUsable(ok, "amd64"); !u || why != "" {
+		t.Fatalf("%v %q", u, why)
+	}
+	for name, g := range map[string]GPU{
+		"radeon driver": {Driver: "radeon", RenderNode: ok.RenderNode, MemoryBytes: ok.MemoryBytes},
+		"no render":     {Driver: "amdgpu", MemoryBytes: ok.MemoryBytes},
+		"no vram":       {Driver: "amdgpu", RenderNode: ok.RenderNode},
+	} {
+		if u, why := amdUsable(g, "amd64"); u || why == "" {
+			t.Errorf("%s: usable", name)
+		}
+	}
+	if u, _ := amdUsable(ok, "arm64"); u {
+		t.Error("arm64: usable")
+	}
+}
+
+func TestRenderNode(t *testing.T) {
+	fsys := fstest.MapFS{
+		"d/drm/renderD128/dev": {Data: []byte("226:128\n")},
+		"d/drm/card1/dev":      {Data: []byte("226:1\n")},
+		"e/drm/renderD129/dev": {Data: []byte("226:130\n")}, // name and number disagree
+		"f/drm/renderD12/dev":  {Data: []byte("226:12\n")},
+	}
+	for dev, want := range map[string]string{"d": "/dev/dri/renderD128", "e": "", "f": "", "g": ""} {
+		if got := renderNode(fsys, dev); got != want {
+			t.Errorf("%s: %q, want %q", dev, got, want)
+		}
+	}
+	if d := ueventDriver("PCI_ID=1002:744C\nDRIVER=amdgpu\n"); d != "amdgpu" {
+		t.Errorf("driver %q", d)
+	}
+	if d := ueventDriver("DRIVER=../../x\n"); d != "" {
+		t.Errorf("driver %q", d)
 	}
 }

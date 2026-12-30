@@ -15,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/hobkeep/hobkeep/internal/chats"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/uninstall"
 	"github.com/hobkeep/hobkeep/internal/wsl"
@@ -31,7 +32,8 @@ func newUninstallCmd() *cobra.Command {
 		Use:   "uninstall",
 		Short: "Remove everything hobkeep installed and report what is left",
 		Long: "Reverse every change in the install manifest, newest first, then scan for\n" +
-			"hobkeep-labelled Docker objects the manifest does not know about.\n\n" +
+			"hobkeep-labelled Docker objects the manifest does not know about. Your chats from\n" +
+			"hobkeep ui are deleted too, unless you pass --keep-data.\n\n" +
 			"A report of everything removed and everything kept is written before the\n" +
 			"manifest itself is deleted. Run with --dry-run first to see the plan.",
 		Args: cobra.NoArgs,
@@ -87,6 +89,9 @@ func newUninstallCmd() *cobra.Command {
 			if runErr != nil {
 				return runErr
 			}
+			if err := removeChats(cmd.ErrOrStderr(), opts.KeepData, opts.DryRun); err != nil {
+				return err
+			}
 			if reportPath != "" {
 				fmt.Fprintf(cmd.ErrOrStderr(), "\nReport saved to %s\n", reportPath)
 			}
@@ -104,6 +109,30 @@ func newUninstallCmd() *cobra.Command {
 	f.StringVar(&reportPath, "report", "", "where to save the report (default: your home folder)")
 	f.BoolVar(&asJSON, "json", false, "print the report as JSON")
 	return cmd
+}
+
+// removeChats deletes the chat page's conversations, which are in a folder
+// of the person's own, next to the hobkeep directory.
+func removeChats(w io.Writer, keep, dryRun bool) error {
+	dir, err := chats.Dir()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(dir); err != nil {
+		return nil
+	}
+	switch {
+	case keep:
+		fmt.Fprintf(w, "\nKept your chats in %s\n", dir)
+	case dryRun:
+		fmt.Fprintf(w, "\nWould delete your chats in %s\n", dir)
+	default:
+		if err := chats.At(dir).Remove(); err != nil {
+			return fmt.Errorf("deleting your chats: %w", err)
+		}
+		fmt.Fprintf(w, "\nDeleted your chats in %s\n", dir)
+	}
+	return nil
 }
 
 // findDocker is replaced in tests so they never touch the real daemon.

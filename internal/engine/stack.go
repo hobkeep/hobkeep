@@ -40,6 +40,8 @@ type stackDeps struct {
 
 	// busy serialises up and down: one at a time, a second gets 409.
 	busy sync.Mutex
+	// chatKey guards the making of the chat page's key.
+	chatKey sync.Mutex
 	// games serialises changes to the list of games.
 	games sync.Mutex
 	// pulling serialises model downloads.
@@ -118,6 +120,8 @@ func (s *Server) routeStack(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+api.PathEgress, s.handleEgress)
 	mux.HandleFunc("GET "+api.PathLogs, s.handleLogs)
 	mux.HandleFunc("GET "+api.PathDoctor, s.handleDoctor)
+	mux.HandleFunc("GET "+api.PathChatModels, s.handleChatModels)
+	mux.HandleFunc("POST "+api.PathChat, s.handleChat)
 	mux.HandleFunc("GET "+api.PathStorage, s.handleStorage)
 	mux.HandleFunc("POST "+api.PathStorageModelsDir, s.handleStorageModelsDir)
 	mux.HandleFunc("GET "+api.PathGame, s.handleGame)

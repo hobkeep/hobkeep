@@ -6,22 +6,47 @@
 <title>hobkeep</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
+<script src="/chat.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
 <nav id="side" aria-label="Main" hidden>
   <strong>hobkeep</strong>
   <div>
-    <a id="chat" target="_blank" rel="noopener noreferrer" hidden>Chat <span aria-hidden="true">↗</span><span class="sr">, opens in a new tab</span></a>
+    <button type="button" data-view="chat">Chat</button>
     <button type="button" data-view="status">Status</button>
     <button type="button" data-view="internet">Internet</button>
     <button type="button" data-view="models">Models</button>
     <button type="button" data-view="security">Security</button>
     <button type="button" data-view="logs">Logs</button>
   </div>
+  <div id="chats">
+    <h2 id="recent-title" hidden>Recent chats</h2>
+    <ul id="recent" aria-labelledby="recent-title"></ul>
+    <button type="button" id="clear" class="link" hidden>Delete all chats</button>
+  </div>
 </nav>
 <main>
   <p id="problem" role="alert" hidden></p>
+  <section class="view" id="view-chat" hidden>
+    <h1 tabindex="-1" class="sr" id="chat-title">New chat</h1>
+    <div class="top">
+      <label>Model <select id="model" disabled></select></label>
+      <span><button type="button" id="delete" class="link" hidden>Delete</button> <button type="button" id="new">New chat</button></span>
+    </div>
+    <p id="hello">What can I help with?</p>
+    <div id="messages"></div>
+    <div id="chat-error" role="alert" hidden><span id="chat-error-text"></span> <button type="button" id="again" class="link">Try again</button></div>
+    <p class="sr" role="status" id="chat-status"></p>
+    <div id="composer">
+      <div class="box">
+        <textarea id="say" rows="1" aria-label="Your message" aria-describedby="chat-hint" placeholder="Message"></textarea>
+        <button type="button" id="send" disabled>Send</button>
+        <button type="button" id="stop" hidden>Stop</button>
+      </div>
+      <p class="note" id="chat-hint">This chat stays on this computer.</p>
+    </div>
+  </section>
   <section class="view" id="view-status">
     <h1 tabindex="-1" id="state" role="status">Connecting…</h1>
     <p class="lead" id="lead"></p>
@@ -35,6 +60,7 @@
       <div><dt>Security check</dt><dd><button type="button" class="link" data-view="security" id="row-doctor">Not run yet</button></dd></div>
       <div><dt>Game mode</dt><dd><span id="game-state"></span> <button type="button" class="link" id="game"></button></dd></div>
       <div><dt>Speed and load over time</dt><dd><a id="charts" target="_blank" rel="noopener noreferrer" hidden>Open the charts</a><span id="charts-hint">Turn on with: hobkeep up --dashboards</span></dd></div>
+      <div id="webui-row" hidden><dt>Open WebUI, another chat app</dt><dd><a id="webui" target="_blank" rel="noopener noreferrer">Open it</a></dd></div>
     </dl>
     <h2 id="services-title" hidden>Services</h2>
     <table><tbody id="services"></tbody></table>

@@ -53,7 +53,7 @@ const about = {
   "edge": "The only way in. Checks every request",
   "dns": "Refuses internet addresses and records them",
   "llama-swap": "Loads and runs the models",
-  "open-webui": "The chat page",
+  "open-webui": "Another chat app, with its own chats",
   "prometheus": "Collects the numbers for the load charts",
   "grafana": "Draws the load charts",
 };
@@ -83,11 +83,11 @@ async function refresh() {
   }));
   const port = services.filter((s) => s.service === "hobkeep-edge").map((s) => /127\.0\.0\.1:(\d+)->/.exec(s.ports || "")).find(Boolean);
   const grafana = services.some((s) => s.service === "hobkeep-grafana" && s.state === "running");
-  $("chat").hidden = !port;
+  $("webui-row").hidden = !port;
   $("charts").hidden = !port || !grafana;
   $("charts-hint").hidden = grafana;
   if (port) {
-    $("chat").href = "http://chat.hobkeep.localhost:" + port[1] + "/";
+    $("webui").href = "http://chat.hobkeep.localhost:" + port[1] + "/";
     $("charts").href = "http://dash.hobkeep.localhost:" + port[1] + "/";
   }
   options($("service"), services.map((s) => s.service));
@@ -431,6 +431,7 @@ function ended() {
   token = "";
   sessionStorage.removeItem("token");
   show("status");
+  for (const c of live.values()) c.abort.abort();
   $("side").hidden = $("today").hidden = $("rows").hidden = $("tip").hidden = $("services-title").hidden = true;
   $("services").replaceChildren();
   problems.clear();
@@ -454,6 +455,7 @@ let ticks = 0;
 async function tick() {
   if (!document.hidden) {
     await run(refresh);
+    if (token && !chatModels.length && !$("view-chat").hidden) await run(loadChatModels);
     if (token && $("log-follow").checked) await run(loadLogs);
     // Every minute, but not under someone's pointer.
     if (token && ++ticks % 12 === 0) {
@@ -474,10 +476,12 @@ function show(view, focus) {
     if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   sessionStorage.setItem("view", view);
+  document.body.dataset.view = view;
   point(-1);
   scrollTo(0, 0);
   if (view === "logs") $("logs").scrollTop = $("logs").scrollHeight;
-  if (focus) $("view-" + view).querySelector("h1").focus();
+  if (view === "chat" && token) run(loadChatModels);
+  if (focus) (view === "chat" ? $("say") : $("view-" + view).querySelector("h1")).focus();
 }
 function wire() {
   $("game").onclick = () => run(toggleGame, $("game"));
@@ -521,20 +525,22 @@ function wire() {
 }
 
 async function start() {
-  const code = location.hash.slice(1);
+  const [code, first] = location.hash.slice(1).split("/");
   if (code) {
     history.replaceState(null, "", "/"); // the code does not stay in the address bar
     const r = await fetch("/session", { method: "POST", body: code });
     if (r.ok) sessionStorage.setItem("token", (await r.json()).token);
+    if (first) sessionStorage.setItem("view", first);
   }
   token = sessionStorage.getItem("token") || "";
   if (!token) return ended();
   $("side").hidden = false;
   wire();
+  wireChat();
   const view = sessionStorage.getItem("view");
   show($("view-" + view) ? view : "status");
   await tick();
-  for (const f of [loadToday, loadModels, loadStorage, loadHardware, loadEgress, loadLogs]) if (token) run(f);
+  for (const f of [loadChats, loadToday, loadModels, loadStorage, loadHardware, loadEgress, loadLogs]) if (token) run(f);
 }
 // A new link opened in this tab changes only the part after the #.
 addEventListener("hashchange", () => location.reload());

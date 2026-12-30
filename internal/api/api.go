@@ -53,6 +53,11 @@ const (
 	// PathGameList changes the games to watch for: POST GameListRequest,
 	// returns GameStatus.
 	PathGameList = "/" + Version + "/game/list"
+	// PathChat sends a conversation to a model: POST ChatRequest, answers
+	// with the model's text/event-stream. Nothing is stored or logged.
+	PathChat = "/" + Version + "/chat"
+	// PathChatModels lists the models that can answer: GET, []string.
+	PathChatModels = "/" + Version + "/chat/models"
 	// PathDoctor runs the engine's checks: GET, doctor.Report. Query:
 	// skip_egress=true leaves out the live egress probe.
 	PathDoctor = "/" + Version + "/doctor"
@@ -106,6 +111,21 @@ type KeyRotateRequest struct {
 type NewKeyResponse struct {
 	Key    string        `json:"key"`
 	Record apikey.Record `json:"record"`
+}
+
+// MaxChatBytes bounds the body of POST /v1/chat.
+const MaxChatBytes = 2 << 20
+
+// ChatMessage is one turn of a conversation.
+type ChatMessage struct {
+	Role    string `json:"role"` // "user" or "assistant"
+	Content string `json:"content"`
+}
+
+// ChatRequest is the body of POST /v1/chat.
+type ChatRequest struct {
+	Model    string        `json:"model"`
+	Messages []ChatMessage `json:"messages"`
 }
 
 // VersionResponse is returned by GET /v1/version.

@@ -4,10 +4,12 @@
 hobkeep ui
 ```
 
-This prints a link to open in your browser. Ctrl-C stops the page; the stack
-keeps running. The menu on the left has:
+This opens the page in your browser, or prints a link if there is none.
+`hobkeep up` opens it too, on the chat. Ctrl-C stops the page; the stack keeps
+running. The menu on the left has:
 
-- **Chat**, which opens the chat app in a new tab.
+- **Chat:** talk to the models on this computer. Your chats are listed under
+  the menu, and you can delete one or all of them. See [below](#chat).
 - **Status:** one sentence that says how hobkeep is doing, the refused
   attempts to reach the internet in the last 24 hours, the free space for
   models, and the services, with any that need attention first. You can turn
@@ -25,6 +27,29 @@ keeps running. The menu on the left has:
 
 For the speed and the load of the machine over time, turn on the
 [load charts](dashboards.md). The status page then links to them.
+
+## Chat
+
+The chat page shows formatted text, lists, tables and code, and a reasoning
+model's thoughts if you open them. It has no accounts, file uploads or
+plug-ins. [Open WebUI](https://docs.openwebui.com) has those. It is still part
+of the stack, with its own chats, and the status page links to it.
+
+- **Chats are files on your computer**, in a folder named `hobkeep-chats`:
+  `~/Library/Application Support` on a Mac, `~/.local/share` on Linux and
+  `%LOCALAPPDATA%` on Windows. With `HOBKEEP_HOME` set, it is next to that
+  folder. On a Mac and on Linux, only your user account can open it.
+  The files are not encrypted: turn on disk encryption for that.
+- **The engine does not store what you write.** It passes a message to the
+  model through [hobkeep-edge](edge.md), like any other app, with a key that
+  may only chat and list models. So game mode and the rate limit count here
+  too. `hobkeep keys list` shows the key as `hobkeep-chat`. If you revoke it,
+  the next message makes a new one.
+- **Links in answers are text, and images are not loaded.** A model that was
+  tricked by something you pasted could otherwise put your words in an address
+  and send them out when you select it. Copy an address if you trust it.
+- `hobkeep uninstall` deletes your chats. `--keep-data` keeps them. If other
+  people on this computer used the page, it does not touch theirs.
 
 ## Security
 

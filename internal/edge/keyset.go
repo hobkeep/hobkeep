@@ -27,7 +27,15 @@ type keySet struct {
 	last []byte
 	// failed is true while the file is unreadable or invalid.
 	failed atomic.Bool
+	// gone counts reloads that found a file with keys missing or empty.
+	gone int
 }
+
+// goneGrace is how many reloads a missing or empty file is taken for the
+// moment of an atomic replace before it counts. Over virtiofs (Docker
+// Desktop) a rename can show the file as missing for a moment. Two reloads
+// keep revocation within a second.
+const goneGrace = 2
 
 func newKeySet(path string, log *slog.Logger) *keySet {
 	k := &keySet{path: path, log: log}
@@ -50,6 +58,11 @@ func (k *keySet) reload() {
 	if k.last != nil && bytes.Equal(b, k.last) && !k.failed.Load() {
 		return
 	}
+	if len(b) == 0 && len(k.last) > 0 && !k.failed.Load() && k.gone < goneGrace {
+		k.gone++
+		return
+	}
+	k.gone = 0
 	f := &apikey.File{Schema: apikey.Schema}
 	if len(b) > 0 {
 		if f, err = apikey.Decode(b, time.Now()); err != nil {

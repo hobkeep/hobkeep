@@ -28,6 +28,9 @@ import (
 const (
 	EdgeAdminToken = "edge-admin-token" // engine -> edge admin host
 	UpstreamKey    = "upstream-api-key" // edge -> runtime; never leaves the edge and the runtime
+	// EdgeLinkToken proves the native runtime's link to the edge, and the
+	// edge to it (macOS, where models run outside Docker).
+	EdgeLinkToken = "edge-link-token" // #nosec G101 -- a file name, not a credential
 	// EdgeMetricsToken lets Prometheus read the edge's metrics and nothing
 	// else. The two Grafana secrets are its first admin login and its
 	// key for encrypting settings.

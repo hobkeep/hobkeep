@@ -702,3 +702,33 @@ func TestDashboardsHost(t *testing.T) {
 		}
 	}
 }
+
+// A key file that is missing for a moment (an atomic replace seen over
+// virtiofs) keeps the keys for goneGrace reloads; after that it counts.
+func TestKeyFileGoneForAMoment(t *testing.T) {
+	f := newFixture(t)
+	tok := f.key(apikey.CreateOptions{Label: "a"})
+	good, _ := os.ReadFile(f.store.Path)
+	if err := os.Remove(f.store.Path); err != nil {
+		t.Fatal(err)
+	}
+	for i := range goneGrace {
+		f.srv.keys.reload()
+		if c := f.do(req{host: apiHost, path: "/v1/models", hdr: auth(tok)}).Code; c != 200 {
+			t.Fatalf("reload %d with the file gone: %d", i, c)
+		}
+	}
+	if err := os.WriteFile(f.store.Path, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.keys.reload()
+	if err := os.Remove(f.store.Path); err != nil {
+		t.Fatal(err)
+	}
+	for range goneGrace + 1 {
+		f.srv.keys.reload()
+	}
+	if c := f.do(req{host: apiHost, path: "/v1/models", hdr: auth(tok)}).Code; c != 401 {
+		t.Fatalf("file gone for good: %d", c)
+	}
+}

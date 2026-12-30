@@ -52,6 +52,7 @@ func newDoctorCmd(o *options) *cobra.Command {
 					}
 					cancel()
 				}
+				nativeDoctor(&env, root)
 				if doctor.InWSL() {
 					env.WSLConf = func() ([]byte, error) { return os.ReadFile("/etc/wsl.conf") }
 				}

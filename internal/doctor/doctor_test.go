@@ -423,8 +423,44 @@ func TestProbeCoversTheEdgesNetwork(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &leakyIngress{}
-	r := probeEgress(context.Background(), d, []Container{dns})
+	r := probeEgress(context.Background(), d, []Container{dns}, false)
 	if r.Status != Fail || !strings.Contains(r.Detail, stack.NetIngress) || len(d.networks) != 2 {
 		t.Errorf("%+v after %q", r, d.networks)
+	}
+	// With native models the edge's own namespace is what must hold, and
+	// it keeps its resolver.
+	d = &leakyIngress{}
+	r = probeEgress(context.Background(), d, []Container{dns}, true)
+	if r.Status != Pass || !slices.Equal(d.networks, []string{stack.NetCore, "container:" + stack.ServiceEdge}) {
+		t.Errorf("native: %+v after %q", r, d.networks)
+	}
+}
+
+func TestIsolateHelperIsTheOnlyException(t *testing.T) {
+	mk := func(name string, cmd []string, caps []string) Container {
+		var c Container
+		c.Name = "/" + name
+		c.Config.Image = "hobkeep-runtime:x"
+		c.Config.User = "0:0"
+		c.Config.Cmd = cmd
+		c.HostConfig.CapAdd = caps
+		c.HostConfig.CapDrop = []string{"ALL"}
+		c.HostConfig.NetworkMode = "container:abc"
+		c.HostConfig.ReadonlyRootfs = true
+		c.HostConfig.SecurityOpt = []string{"no-new-privileges:true"}
+		return c
+	}
+	ok := mk(stack.IsolateName+"-1a2b", []string{"edge", "isolate"}, []string{"CAP_NET_ADMIN"})
+	if r := CheckContainers([]Container{ok}, false); r[0].Status != Pass {
+		t.Errorf("helper: %+v", r[0])
+	}
+	for _, c := range []Container{
+		mk("other", []string{"edge", "isolate"}, []string{"NET_ADMIN"}),
+		mk(stack.IsolateName+"-1", []string{"edge", "serve"}, []string{"NET_ADMIN"}),
+		mk(stack.IsolateName+"-1", []string{"edge", "isolate"}, []string{"NET_ADMIN", "SYS_ADMIN"}),
+	} {
+		if r := CheckContainers([]Container{c}, false); r[0].Status != Fail {
+			t.Errorf("%s %v %v passed", c.Name, c.Config.Cmd, c.HostConfig.CapAdd)
+		}
 	}
 }

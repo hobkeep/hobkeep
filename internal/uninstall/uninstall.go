@@ -77,7 +77,21 @@ type Options struct {
 	PowerShell wsl.PowerShell
 	// WSL removes the hobkeep WSL distro; nil off Windows.
 	WSL wsl.WSL
+	// Agent stops and removes the native runtime's LaunchAgent; nil off
+	// macOS.
+	Agent Agent
 }
+
+// Agent is the native model runtime's LaunchAgent (macOS).
+type Agent interface {
+	// Installed reports whether its plist exists or it is loaded.
+	Installed(ctx context.Context) bool
+	// Remove stops it and deletes its plist.
+	Remove(ctx context.Context) error
+}
+
+// AgentLabel is the native runtime's LaunchAgent, as stack records it.
+const AgentLabel = "io.hobkeep.native"
 
 // Docker is the subset of Docker uninstall needs.
 type Docker interface {
@@ -137,6 +151,7 @@ func Run(ctx context.Context, homeDir string, docker Docker, opts Options) (Repo
 	}
 	r.scanDocker()
 	r.scanDistro()
+	r.scanAgent()
 	if r.shred {
 		r.report.Notes = append(r.report.Notes, secretsNote)
 	}
@@ -222,6 +237,11 @@ func (r *run) undo(e manifest.Entry) Item {
 	case manifest.KindWSLDistro:
 		r.handled[string(e.Kind)+"/"+e.ID] = true
 		return r.undoDistro(e, it)
+	case manifest.KindService:
+		if e.Attrs["type"] == "launchd" && e.ID == AgentLabel {
+			r.handled[string(e.Kind)+"/"+e.ID] = true
+			return r.undoAgent(it)
+		}
 	}
 	it.Action, it.Reason = ActionFailed, "this version of hobkeep cannot reverse a "+string(e.Kind)+"; remove it by hand"
 	return it
@@ -573,4 +593,36 @@ func (r *run) scanDistro() {
 	}
 	r.add(Item{Kind: manifest.KindWSLDistro, ID: wsl.DistroName, Leftover: true, Action: ActionFailed,
 		Reason: "not in the manifest, so it was left alone; if it is hobkeep's, remove it with: wsl --unregister " + wsl.DistroName})
+}
+
+// undoAgent stops the native runtime and removes its LaunchAgent, so
+// nothing restarts it at the next login.
+func (r *run) undoAgent(it Item) Item {
+	switch {
+	case r.opts.Agent == nil:
+		it.Action, it.Reason = ActionFailed, "the LaunchAgent can only be removed on macOS"
+	case !r.opts.Agent.Installed(r.ctx):
+		it.Action = ActionGone
+	case r.opts.DryRun:
+		it.Action = ActionPlanned
+	default:
+		if err := r.opts.Agent.Remove(r.ctx); err != nil {
+			it.Action, it.Reason = ActionFailed, err.Error()
+		} else {
+			it.Action = ActionRemoved
+		}
+	}
+	return it
+}
+
+// scanAgent removes the LaunchAgent when the manifest lost track of it. Its
+// label is hobkeep's own, so it is safe to remove.
+func (r *run) scanAgent() {
+	key := string(manifest.KindService) + "/" + AgentLabel
+	if r.opts.Agent == nil || r.handled[key] || !r.opts.Agent.Installed(r.ctx) {
+		return
+	}
+	it := r.undoAgent(Item{Kind: manifest.KindService, ID: AgentLabel})
+	it.Leftover = true
+	r.add(it)
 }

@@ -293,6 +293,11 @@ func Up(ctx context.Context, o Options) (*UpResult, error) {
 		if err := os.WriteFile(path, append(nc, '\n'), 0o600); err != nil {
 			return nil, err
 		}
+		if !m.Has(manifest.KindService, NativeAgentLabel) {
+			if err := m.Record(manifest.KindService, NativeAgentLabel, map[string]string{"type": "launchd"}, func() error { return nil }); err != nil {
+				return nil, err
+			}
+		}
 		fmt.Fprintln(out, "Starting the model runtime on the Mac's GPU...")
 		if err := o.StartNative(ctx); err != nil {
 			return nil, err

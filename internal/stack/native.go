@@ -2,16 +2,26 @@ package stack
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/edge"
 	"github.com/hobkeep/hobkeep/internal/home"
 )
+
+// IsolateName prefixes the name of IsolateEdge's helper container, the
+// one container with a capability (NET_ADMIN, in the edge's namespace).
+const IsolateName = "hobkeep-isolate"
+
+// NativeAgentLabel is the LaunchAgent that runs the native runtime.
+const NativeAgentLabel = "io.hobkeep.native"
 
 // NativeFile is the file in the config folder that tells hobkeep's native
 // runtime (macOS) what to run.
@@ -48,7 +58,15 @@ func ReadNative(l home.Layout) (*NativeConfig, error) {
 // way out, whatever enable_ip_masquerade says; the edge refuses to work
 // until this has run, and again after each restart of its container.
 func IsolateEdge(ctx context.Context, d Docker, image string) error {
-	_, err := d.Run(ctx, time.Minute, "run", "--rm", "--network", "container:"+ServiceEdge,
+	// A helper cut off before it started stays behind as "created".
+	if b, err := d.Run(ctx, time.Minute, "ps", "--all", "--quiet", "--filter", "name=^"+IsolateName+"-", "--filter", "status=created"); err == nil {
+		for _, id := range strings.Fields(string(b)) {
+			_, _ = d.Run(ctx, time.Minute, "rm", "--", id)
+		}
+	}
+	var r [4]byte
+	_, _ = rand.Read(r[:])
+	_, err := d.Run(ctx, time.Minute, "run", "--rm", "--name", IsolateName+"-"+hex.EncodeToString(r[:]), "--network", "container:"+ServiceEdge,
 		"--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--user", "0:0", "--read-only",
 		"--security-opt", "no-new-privileges:true", "--label", LabelManaged+"=true",
 		"--", image, "edge", "isolate")

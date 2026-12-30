@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"time"
 
@@ -16,7 +18,10 @@ import (
 )
 
 func newUICmd(o *options) *cobra.Command {
-	var port int
+	var (
+		port   int
+		noOpen bool
+	)
 	cmd := &cobra.Command{
 		Use:   "ui",
 		Short: "Open hobkeep's web dashboard in your browser",
@@ -27,35 +32,55 @@ func newUICmd(o *options) *cobra.Command {
 			"first can see this page, so do not share it.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			var h http.Handler
-			if c, ok := o.service(); ok {
-				h = c.Proxy()
-			} else {
-				h = engine.New(o.info).Handler()
+			if noOpen {
+				return serveDashboard(cmd.Context(), o, port, cmd.OutOrStdout(), "")
 			}
-			ln, err := (&net.ListenConfig{}).Listen(cmd.Context(), "tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-			if err != nil {
-				return err
-			}
-			ui := webui.New(ln.Addr().String(), h)
-			srv := &http.Server{Handler: ui, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
-			fmt.Fprintf(cmd.OutOrStdout(), "Open this link in your browser. It works once, within 5 minutes:\n\n  %s\n\nCtrl-C stops the page. The stack keeps running.\n", ui.Link())
-			done := make(chan error, 1)
-			go func() { done <- srv.Serve(ln) }()
-			select {
-			case err = <-done:
-			case <-cmd.Context().Done():
-				ctx, cancel := context.WithTimeout(context.WithoutCancel(cmd.Context()), 2*time.Second)
-				defer cancel()
-				_ = srv.Shutdown(ctx)
-				err = <-done
-			}
-			if errors.Is(err, http.ErrServerClosed) {
-				return nil
-			}
-			return err
+			return serveDashboard(cmd.Context(), o, port, cmd.OutOrStdout(), browserOpener(isTerminal(cmd.OutOrStdout()), os.Getenv))
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", 0, "port on 127.0.0.1 (default: any free one)")
+	cmd.Flags().BoolVar(&noOpen, "no-open", false, "print the link instead of opening it (also: "+EnvNoBrowser+"=1)")
 	return cmd
+}
+
+// serveDashboard serves the web dashboard on 127.0.0.1 until ctx ends. With
+// an opener it opens the one-time link in the browser; without, it prints
+// the link.
+func serveDashboard(ctx context.Context, o *options, port int, w io.Writer, opener string) error {
+	var h http.Handler
+	if c, ok := o.service(); ok {
+		h = c.Proxy()
+	} else {
+		h = engine.New(o.info).Handler()
+	}
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return err
+	}
+	ui := webui.New(ln.Addr().String(), h)
+	srv := &http.Server{Handler: ui, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	opened := false
+	if opener != "" {
+		if err := openPage(ctx, opener, ui.Link(), true); err == nil {
+			opened = true
+			fmt.Fprintln(w, "The dashboard is open in your browser.\nCtrl-C closes it. The stack keeps running.")
+		}
+	}
+	if !opened {
+		fmt.Fprintf(w, "Open this link in your browser. It works once, within 5 minutes:\n\n  %s\n\nCtrl-C stops the page. The stack keeps running.\n", ui.Link())
+	}
+	select {
+	case err = <-done:
+	case <-ctx.Done():
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+		err = <-done
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
 }

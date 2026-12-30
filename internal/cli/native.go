@@ -20,5 +20,6 @@ func newNativeCmd() *cobra.Command {
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(native.Probe(args[0], args[1]))
 		},
 	})
+	cmd.AddCommand(nativeServeCmds()...)
 	return cmd
 }

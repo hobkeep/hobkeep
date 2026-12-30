@@ -83,6 +83,12 @@ if [ "${HOBKEEP_FAKE_GPU:-}" = amd ]; then
   step "system install wrote the rule that lets _hobkeep open AMD render nodes"
   hkuid=$(id -u _hobkeep)
   grep -q "ATTRS{vendor}==\"0x1002\", RUN+=\"/usr/bin/setfacl -m u:$hkuid:rw \$devnode\"" /etc/udev/rules.d/70-hobkeep-gpu.rules || fail "no GPU rule for uid $hkuid"
+  # The engine, which detects the hardware, sees the stand-in card.
+  sudo mkdir -p /etc/systemd/system/hobkeep-engine.service.d
+  printf '[Service]\nBindReadOnlyPaths=/run/hobkeep-fake-drm:/sys/class/drm\n' | sudo tee /etc/systemd/system/hobkeep-engine.service.d/fake-amd.conf
+  sudo systemctl daemon-reload
+  sudo systemctl restart hobkeep-engine
+  for _ in $(seq 40); do [ -S /run/hobkeep/engine.sock ] && break; sleep 0.5; done
 fi
 
 step "hobkeep up through the service (as $USER, no sudo)"
@@ -270,6 +276,9 @@ hk down
 [ -z "$(asvc docker ps -q --filter label=io.hobkeep.managed=true)" ] || fail "containers left after down"
 
 step "uninstall"
+if [ "${HOBKEEP_FAKE_GPU:-}" = amd ]; then
+  sudo rm -r /etc/systemd/system/hobkeep-engine.service.d
+fi
 sudo "$bin" system uninstall --yes
 ! id _hobkeep 2>/dev/null || fail "_hobkeep still exists"
 ! getent group hobkeep >/dev/null || fail "hobkeep group still exists"

@@ -303,7 +303,7 @@ function drawMessage(m) {
   box.update = () => {
     const going = live.has(now.id) && now.messages.at(-1) === m;
     think.hidden = !m.thinking;
-    think.firstChild.textContent = going && !m.content ? "Thinking… " + Math.round((Date.now() - now.since) / 1000) + " s" : "Thoughts";
+    think.firstChild.textContent = going && !m.content ? "Thinking… " + seconds(now) + " s" : m.thinking_seconds ? "Thought for " + m.thinking_seconds + " s" : "Thoughts";
     think.lastChild.textContent = m.thinking || "";
     draw(text, m.content);
     if (!going) foot.replaceChildren(...(m.content ? [m.model || "", " · ", copyButton(() => m.content)] : []));
@@ -312,6 +312,7 @@ function drawMessage(m) {
   box.update();
   return box;
 }
+const seconds = (c) => Math.round((Date.now() - c.since) / 1000);
 function drawError() {
   $("chat-error").hidden = !now.error;
   $("chat-error-text").textContent = now.error.replace(/([^.!?:])$/, "$1.");
@@ -369,6 +370,7 @@ async function answer(c) {
       throw e;
     }
     await stream(r.body, (d) => {
+      if (d.content && m.thinking && !m.content) m.thinking_seconds = seconds(c);
       m.content += d.content || "";
       if (d.reasoning_content && !m.thinking) {
         c.since = Date.now();

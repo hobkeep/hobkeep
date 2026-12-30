@@ -33,7 +33,9 @@ type Message struct {
 	Content string `json:"content"`
 	// Thinking is what a reasoning model wrote before its answer.
 	Thinking string `json:"thinking,omitempty"`
-	Model    string `json:"model,omitempty"`
+	// ThinkingSeconds is how long that took.
+	ThinkingSeconds int    `json:"thinking_seconds,omitempty"`
+	Model           string `json:"model,omitempty"`
 }
 
 // Chat is one conversation.

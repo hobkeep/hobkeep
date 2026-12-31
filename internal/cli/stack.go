@@ -6,12 +6,14 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"slices"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 
 	"github.com/hobkeep/hobkeep/internal/api"
 	"github.com/hobkeep/hobkeep/internal/dockercli"
+	"github.com/hobkeep/hobkeep/internal/engine"
 	"github.com/hobkeep/hobkeep/internal/home"
 	"github.com/hobkeep/hobkeep/internal/manifest"
 	"github.com/hobkeep/hobkeep/internal/stack"
@@ -189,8 +191,13 @@ func newStatusCmd(o *options) *cobra.Command {
 					return err
 				}
 			}
-			if r, ok := nativeStatus(cmd.Context()); ok {
-				rows = append(rows, r)
+			// The service adds this row itself, unless it is an older one.
+			if !slices.ContainsFunc(rows, func(r stack.ServiceStatus) bool { return r.Service == engine.NativeService }) {
+				if root, err := home.Default(); err == nil {
+					if r, ok := engine.NativeStatus(cmd.Context(), root); ok {
+						rows = append(rows, r)
+					}
+				}
 			}
 			if asJSON {
 				if rows == nil {

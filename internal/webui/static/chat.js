@@ -118,12 +118,12 @@ function inline(box, text, depth = 0) {
   box.append(text.slice(from));
   return box;
 }
-function copyButton(get) {
-  const b = el("button", "Copy", "link");
+function copyButton(get, name = "Copy") {
+  const b = el("button", name, "link");
   b.type = "button";
   b.onclick = async () => {
     try { await navigator.clipboard.writeText(get()); b.textContent = "Copied"; } catch { b.textContent = "Could not copy"; }
-    setTimeout(() => { b.textContent = "Copy"; }, 1500);
+    setTimeout(() => { b.textContent = name; }, 1500);
   };
   return b;
 }
@@ -142,6 +142,10 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b
 const fresh = () => ({ id: newId(), title: "", model: "", messages: [], error: "", saving: Promise.resolve(), isNew: true });
 let now = fresh(), recent = [], chatModels = [], thinkers = new Set(), openAsk = 0;
 const live = new Map();
+// catalogNames turns a file name into a name people know. The exact name
+// shows on hover, and in the menu when two files would read the same.
+const catalogNames = new Map(), quant = /[-_. ]?\(?(UD-)?(I?Q\d\w*|MXFP4|BF16|F16|F32)\)?$/i;
+const modelName = (id) => (catalogNames.get(id) || id.replace(quant, "").replace(/-(it|instruct)$/i, "").replace(/[-_]+/g, " ")).replace(quant, "").trim();
 const toEnd = () => scrollTo(0, document.body.scrollHeight);
 const atEnd = () => document.body.scrollHeight - scrollY - innerHeight < 80;
 
@@ -152,7 +156,8 @@ async function loadChats() {
 function drawRecent() {
   $("recent-title").hidden = $("clear").hidden = !recent.length;
   $("recent").replaceChildren(...recent.map((c) => {
-    const li = el("li"), b = el("button", c.title || "Untitled");
+    const li = el("li"), b = el("button");
+    b.append(el("span", c.title || "Untitled"));
     b.type = "button";
     b.title = c.title;
     if (c.id === now.id) b.setAttribute("aria-current", "true");
@@ -262,7 +267,12 @@ function drawModels() {
   const last = recent.find((c) => chatModels.includes(c.model));
   const want = chatModels.includes(now.model) ? now.model : last ? last.model : chatModels[0] || "";
   if (!live.has(now.id)) now.model = want;
-  $("model").replaceChildren(...chatModels.map((m) => { const o = el("option", m); o.value = m; return o; }));
+  $("model").replaceChildren(...chatModels.map((m) => { const name = modelName(m), twin = chatModels.some((x) => x !== m && modelName(x) === name);
+    const o = el("option", twin ? name + " (" + (quant.exec(m)?.[2] || m) + ")" : name);
+    o.value = m;
+    return o;
+  }));
+  $("model").title = now.model;
   $("model").value = now.model;
   $("model").disabled = $("think").disabled = !chatModels.length || live.has(now.id);
   drawThink();
@@ -281,6 +291,7 @@ function drawSend() {
 }
 function drawChat() {
   $("chat-title").textContent = now.title || "New chat";
+  $("chat-title").classList.toggle("sr", !now.title);
   $("hello").hidden = now.messages.length > 0 || !!now.error;
   $("composer").hidden = !!now.broken;
   $("delete").hidden = now.isNew;
@@ -306,7 +317,11 @@ function drawMessage(m) {
     think.firstChild.textContent = going && !m.content ? "Thinking… " + seconds(now) + " s" : m.thinking_seconds ? "Thought for " + m.thinking_seconds + " s" : "Thoughts";
     think.lastChild.textContent = m.thinking || "";
     draw(text, m.content);
-    if (!going) foot.replaceChildren(...(m.content ? [m.model || "", " · ", copyButton(() => m.content)] : []));
+    if (!going) {
+      const by = el("span", m.model ? modelName(m.model) : "");
+      by.title = m.model || "";
+      foot.replaceChildren(...(m.content ? [by, " · ", copyButton(() => m.content)] : []));
+    }
     else foot.textContent = m.content || m.thinking ? "" : now.slow ? "Loading the model. This can take a minute." : "Waiting for the model…";
   };
   box.update();
@@ -435,7 +450,7 @@ function grow() {
 }
 function wireChat() {
   $("new").onclick = newChat;
-  $("model").onchange = () => { now.model = $("model").value; drawThink(); };
+  $("model").onchange = () => { now.model = $("model").title = $("model").value; drawThink(); };
   $("say").oninput = grow;
   $("say").onkeydown = (e) => {
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
@@ -445,6 +460,9 @@ function wireChat() {
   $("send").onclick = () => { sendMessage(); $("say").focus(); };
   $("stop").onclick = () => now.abort.abort();
   $("again").onclick = again;
+  for (const b of document.querySelectorAll("#ideas button")) {
+    b.onclick = () => { $("say").value = b.dataset.say; grow(); $("say").focus(); };
+  }
   confirmFirst($("delete"), "Delete this chat?", "Delete", deleteChat);
   confirmFirst($("clear"), "Delete every chat?", "Delete all", deleteChats);
   drawChat();

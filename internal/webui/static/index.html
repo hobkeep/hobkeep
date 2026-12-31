@@ -10,15 +10,16 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
+<svg hidden><symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/></symbol><symbol id="i-status" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol><symbol id="i-internet" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/></symbol><symbol id="i-models" viewBox="0 0 24 24"><path d="M12 3.5l8 4.3v8.4l-8 4.3-8-4.3V7.8zM4 7.8l8 4.4 8-4.4M12 12.2v8.3"/></symbol><symbol id="i-security" viewBox="0 0 24 24"><path d="M12 3.5l7.5 2.8v5.2c0 4.5-3.1 7.7-7.5 9-4.4-1.3-7.5-4.5-7.5-9V6.3z"/><path d="M8.8 12l2.3 2.3 4.2-4.5"/></symbol><symbol id="i-logs" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h8"/></symbol><symbol id="i-disk" viewBox="0 0 24 24"><rect x="3.5" y="13" width="17" height="6.5" rx="2"/><path d="M4 14l3-8.5h10l3 8.5M16.5 16.3h.1"/></symbol><symbol id="i-game" viewBox="0 0 24 24"><path d="M7.5 7.5h9a5 5 0 0 1 4.9 6l-.6 2.7a2.3 2.3 0 0 1-4 .9L14.8 15H9.2l-2 2.1a2.3 2.3 0 0 1-4-.9l-.6-2.7a5 5 0 0 1 4.9-6zM8.5 9.8v3M7 11.3h3M15.8 11.3h.1"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5.5M6 11l6-6 6 6"/></symbol><symbol id="i-think" viewBox="0 0 24 24"><path d="M9 17.5h6M10 20.5h4M8.5 14.5a6 6 0 1 1 7 0c-.6.5-.8 1.2-.8 3H9.3c0-1.8-.2-2.5-.8-3z"/></symbol><symbol id="i-good" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol><symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 6v7M12 17.5v.1"/></symbol></svg>
 <nav id="side" aria-label="Main" hidden>
-  <strong>hobkeep</strong>
+  <strong><img src="/icon.svg" alt="" width="28" height="28">hobkeep</strong>
   <div>
-    <button type="button" data-view="chat">Chat</button>
-    <button type="button" data-view="status">Status</button>
-    <button type="button" data-view="internet">Internet</button>
-    <button type="button" data-view="models">Models</button>
-    <button type="button" data-view="security">Security</button>
-    <button type="button" data-view="logs">Logs</button>
+    <button type="button" data-view="chat"><svg class="icon" aria-hidden="true"><use href="#i-chat"/></svg>Chat</button>
+    <button type="button" data-view="status"><svg class="icon" aria-hidden="true"><use href="#i-status"/></svg>Status</button>
+    <button type="button" data-view="internet"><svg class="icon" aria-hidden="true"><use href="#i-internet"/></svg>Internet</button>
+    <button type="button" data-view="models"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg>Models</button>
+    <button type="button" data-view="security"><svg class="icon" aria-hidden="true"><use href="#i-security"/></svg>Security</button>
+    <button type="button" data-view="logs"><svg class="icon" aria-hidden="true"><use href="#i-logs"/></svg>Logs</button>
   </div>
   <div id="chats">
     <h2 id="recent-title" hidden>Recent chats</h2>
@@ -29,44 +30,63 @@
 <main>
   <p id="problem" role="alert" hidden></p>
   <section class="view" id="view-chat" hidden>
-    <h1 tabindex="-1" class="sr" id="chat-title">New chat</h1>
     <div class="top">
-      <div>
-        <label>Model <select id="model" disabled></select></label>
-        <label id="think-row" title="The model reasons before it answers. That can help with hard questions and takes much longer." hidden><input type="checkbox" id="think"> Think first</label>
-      </div>
-      <span><button type="button" id="delete" class="link" hidden>Delete</button> <button type="button" id="new">New chat</button></span>
+      <h1 tabindex="-1" id="chat-title">New chat</h1>
+      <span><button type="button" id="delete" class="link" hidden>Delete</button> <button type="button" id="new"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>New chat</button></span>
     </div>
-    <p id="hello">What can I help with?</p>
+    <div id="hello">
+      <img src="/icon.svg" alt="" width="52" height="52">
+      <p>What can I help with?</p>
+      <div id="ideas">
+        <button type="button" data-say="Explain how a VPN works in simple words, with an everyday example."><b>Explain something</b> How a VPN works, in simple words</button>
+        <button type="button" data-say="Write a short, friendly message that says no to an invitation."><b>Write a message</b> Say no to an invitation, kindly</button>
+        <button type="button" data-say="Plan five easy dinners for this week, with a shopping list."><b>Plan the week</b> Five easy dinners and a shopping list</button>
+        <button type="button" data-say="Summarise this text in three sentences:&#10;&#10;"><b>Summarise a text</b> Paste it in and get three sentences</button>
+      </div>
+    </div>
     <div id="messages"></div>
     <div id="chat-error" role="alert" hidden><span id="chat-error-text"></span> <button type="button" id="again" class="link">Try again</button></div>
     <p class="sr" role="status" id="chat-status"></p>
     <div id="composer">
       <div class="box">
-        <textarea id="say" rows="1" aria-label="Your message" aria-describedby="chat-hint" placeholder="Message"></textarea>
-        <button type="button" id="send" disabled>Send</button>
-        <button type="button" id="stop" hidden>Stop</button>
+        <textarea id="say" rows="1" aria-label="Your message" aria-describedby="chat-hint" placeholder="Write a message"></textarea>
+        <div class="tools">
+          <span class="pick"><select id="model" aria-label="Model" disabled></select></span>
+          <label id="think-row" title="The model reasons before it answers. That can help with hard questions and takes much longer." hidden><input type="checkbox" id="think" class="sr"><svg class="icon" aria-hidden="true"><use href="#i-think"/></svg>Think first</label>
+          <button type="button" id="send" aria-label="Send" title="Send" disabled><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+          <button type="button" id="stop" hidden>Stop</button>
+        </div>
       </div>
       <p class="note" id="chat-hint">This chat stays on this computer.</p>
     </div>
   </section>
   <section class="view" id="view-status">
-    <h1 tabindex="-1" id="state" role="status">Connecting…</h1>
-    <p class="lead" id="lead"></p>
-    <div id="today" hidden>
-      <button type="button" id="strip" data-view="internet"></button>
-      <p class="ends"><span id="strip-from"></span><span>Now</span></p>
+    <div class="panel" id="hero">
+      <div class="say"><span id="state-icon" hidden></span><div>
+        <h1 tabindex="-1" id="state" role="status">Connecting…</h1>
+        <p class="lead" id="lead"></p>
+      </div></div>
+      <div id="today" hidden>
+        <p class="cap">Refused attempts to reach the internet, last 24 hours</p>
+        <button type="button" id="strip" data-view="internet"></button>
+        <p class="ends"><span id="strip-from"></span><span>Now</span></p>
+      </div>
     </div>
     <dl id="rows" hidden>
-      <div><dt>Models</dt><dd><button type="button" class="link" data-view="models" id="row-models">–</button></dd></div>
-      <div><dt>Space for models</dt><dd id="row-disk">–</dd></div>
-      <div><dt>Security check</dt><dd><button type="button" class="link" data-view="security" id="row-doctor">Not run yet</button></dd></div>
-      <div><dt>Game mode</dt><dd><span id="game-state"></span> <button type="button" class="link" id="game"></button></dd></div>
-      <div><dt>Speed and load over time</dt><dd><a id="charts" target="_blank" rel="noopener noreferrer" hidden>Open the charts</a><span id="charts-hint">Turn on with: hobkeep up --dashboards</span></dd></div>
-      <div id="webui-row" hidden><dt>Open WebUI, another chat app</dt><dd><a id="webui" target="_blank" rel="noopener noreferrer">Open it</a></dd></div>
+      <div class="tile" id="tile-models"><dt><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg>Models</dt><dd><button type="button" class="cover" data-view="models" id="row-models">–</button><small id="row-models-names"></small></dd></div>
+      <div class="tile" id="tile-disk"><dt><svg class="icon" aria-hidden="true"><use href="#i-disk"/></svg>Space for models</dt><dd><button type="button" class="cover" data-view="models" id="row-disk">–</button><div id="row-disk-bar" hidden><i></i></div><small id="row-disk-note"></small></dd></div>
+      <div class="tile" id="tile-doctor"><dt><svg class="icon" aria-hidden="true"><use href="#i-security"/></svg>Security check</dt><dd><button type="button" class="cover" data-view="security" id="row-doctor">Not run yet</button><small id="row-doctor-note">Open to run it</small></dd></div>
+      <div class="tile" id="tile-game"><dt><svg class="icon" aria-hidden="true"><use href="#i-game"/></svg>Game mode</dt><dd><span id="game-state"></span><small>Frees the graphics memory and pauses AI</small><button type="button" role="switch" id="game" aria-label="Game mode"><i></i></button></dd></div>
     </dl>
-    <h2 id="services-title" hidden>Services</h2>
-    <table><tbody id="services"></tbody></table>
+    <div class="panel" id="services-panel" hidden>
+      <h2>Services</h2>
+      <table><tbody id="services"></tbody></table>
+    </div>
+    <div class="panel" id="more" hidden>
+      <h2>More</h2>
+      <div><span>Speed and load over time<small id="charts-hint">Off. To turn it on, run <code>hobkeep up --dashboards</code></small></span><span id="charts-copy"></span><a id="charts" target="_blank" rel="noopener noreferrer" hidden>Open the charts</a></div>
+      <div id="webui-row" hidden><span>Open WebUI<small>Another chat app, with file uploads, plug-ins and its own chats</small></span><a id="webui" target="_blank" rel="noopener noreferrer">Open it</a></div>
+    </div>
   </section>
   <section class="view" id="view-internet" hidden>
     <h1 tabindex="-1">Attempts to reach the internet</h1>
@@ -78,13 +98,13 @@
       <button id="egress-clear" type="button" hidden>Clear filters</button>
     </div>
     <div class="split">
-      <div>
+      <div class="panel">
         <h2 id="egress-sum"></h2>
         <div id="egress-chart" class="chart" tabindex="0" role="group" aria-describedby="egress-help"></div>
         <p class="note" id="egress-help">Select a bar to list only that time. With the keyboard: arrow keys, then Enter.</p>
         <details><summary>Show the numbers</summary><div class="scroll short"><table><thead><tr><th>Time</th><th class="num">Refused</th></tr></thead><tbody id="egress-numbers"></tbody></table></div></details>
       </div>
-      <div>
+      <div class="panel">
         <h2 id="egress-list-title"></h2>
         <div class="scroll"><table id="egress-table"><thead><tr>
           <th data-sort="name"><button type="button">Address</button></th>
@@ -97,8 +117,8 @@
   </section>
   <section class="view" id="view-models" hidden>
     <h1 tabindex="-1">Models on this computer</h1>
-    <ul id="models"></ul>
-    <div id="disk" hidden>
+    <ul id="models" class="panel"></ul>
+    <div id="disk" class="panel" hidden>
       <h2 id="disk-title"></h2>
       <div id="disk-bar" role="img"></div>
       <ul id="disk-key"></ul>
@@ -113,7 +133,7 @@
       <div id="doctor-filter" role="group" aria-label="Show"></div>
       <span class="note" id="doctor-time" role="status"></span>
     </div>
-    <ul id="doctor"></ul>
+    <ul id="doctor" class="panel" hidden></ul>
   </section>
   <section class="view" id="view-logs" hidden>
     <h1 tabindex="-1">Logs</h1>
@@ -126,7 +146,7 @@
       <label class="check"><input id="log-follow" type="checkbox"> Keep updating</label>
     </div>
     <p class="note" id="log-count" role="status"></p>
-    <div id="logs" tabindex="0" role="region" aria-label="Log lines"></div>
+    <div id="logs" class="panel" tabindex="0" role="region" aria-label="Log lines"></div>
   </section>
 </main>
 <div id="tip" hidden></div>

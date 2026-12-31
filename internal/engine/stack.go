@@ -37,6 +37,8 @@ type stackDeps struct {
 	up         func(context.Context, stack.Options) (*stack.UpResult, error)
 	down       func(context.Context, stack.Docker, string) error
 	status     func(context.Context, stack.Docker) ([]stack.ServiceStatus, error)
+	// agent is the state of the native model runtime; nil without one.
+	agent func(context.Context) string
 
 	// busy serialises up and down: one at a time, a second gets 409.
 	busy sync.Mutex
@@ -67,6 +69,7 @@ func defaultStackDeps() *stackDeps {
 		up:         stack.Up,
 		down:       stack.Down,
 		status:     stack.Status,
+		agent:      agentState,
 		catalog: func(root string) (*catalog.Catalog, error) {
 			c, _, _, err := bundle.Catalog(root, time.Now())
 			return c, err
@@ -317,6 +320,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, api.ErrorResponse{Error: err.Error()})
 		return
+	}
+	if root, err := s.stack.home(); err == nil {
+		if r, ok := nativeRow(r.Context(), root, s.stack.agent); ok {
+			rows = append(rows, r)
+		}
 	}
 	if rows == nil {
 		rows = []stack.ServiceStatus{}

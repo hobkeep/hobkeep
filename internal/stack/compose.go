@@ -44,7 +44,8 @@ const (
 	// rootless Docker and gives the container only the GPU device nodes
 	// and driver libraries, with no extra capability.
 	NVIDIADevice = "nvidia.com/gpu=all"
-	// imageRuntimeVulkan is the runtime's Vulkan build, for AMD GPUs; the
+	// imageRuntimeVulkan is the runtime's Vulkan build, for AMD and Intel
+	// Arc GPUs (Mesa's RADV and ANV drivers are in the image); the
 	// same llama-swap and llama.cpp versions again.
 	imageRuntimeVulkan = "llama-swap-vulkan"
 
@@ -89,7 +90,7 @@ type Params struct {
 	// NVIDIA runs the CUDA runtime image with the GPU attached.
 	NVIDIA bool
 	// RenderNodes runs the Vulkan runtime image with these DRM render
-	// nodes (and nothing else from /dev) attached, for AMD GPUs.
+	// nodes (and nothing else from /dev) attached, for AMD or Intel GPUs.
 	RenderNodes []string
 	// Dashboards adds Prometheus and Grafana.
 	Dashboards bool
@@ -146,7 +147,7 @@ func (p Params) validate() error {
 		return errors.New("a native runtime has no GPU container")
 	}
 	if p.NVIDIA && len(p.RenderNodes) > 0 {
-		return errors.New("the runtime drives NVIDIA or AMD GPUs, not both")
+		return errors.New("the runtime drives NVIDIA GPUs or Vulkan ones, not both")
 	}
 	for _, n := range p.RenderNodes {
 		if !renderNodeRE.MatchString(n) {

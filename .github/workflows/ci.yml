@@ -231,6 +231,9 @@ jobs:
           # passes the host's node in rather than making a copy.
           - name: AMD GPU
             gpu: amd
+          # An Intel Arc card beside integrated graphics, the same way.
+          - name: Intel Arc GPU
+            gpu: intel
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -262,11 +265,13 @@ jobs:
       - name: Install the stand-in WSL GPU
         if: matrix.gpu == '1'
         run: sudo sh scripts/ci/wsl-gpu/setup.sh
-      - name: Install the stand-in AMD GPU
-        if: matrix.gpu == 'amd'
+      - name: Install the stand-in AMD or Intel GPU
+        if: matrix.gpu == 'amd' || matrix.gpu == 'intel'
+        env:
+          GPU: ${{ matrix.gpu }}
         run: |
           command -v setfacl || { sudo apt-get update -q && sudo apt-get install -yq acl; }
-          sudo sh internal/stack/testdata/fake-amd.sh
+          sudo sh internal/stack/testdata/fake-vulkan.sh "$GPU"
       - name: Run the service user test
         env:
           HOBKEEP_FAKE_GPU: ${{ matrix.gpu }}

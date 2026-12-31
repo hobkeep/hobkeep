@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hobkeep/hobkeep/internal/hardware"
 	"github.com/hobkeep/hobkeep/internal/manifest"
 )
 
@@ -396,19 +397,22 @@ func Install(ctx context.Context, o Options) error {
 // renderNodes are the device nodes the GPU rule covers.
 const renderNodes = "/dev/dri/renderD*"
 
-// gpuRules is the udev rule that lets the service user open AMD GPUs'
-// render nodes: an ACL entry for that one uid, added whenever a node
-// appears. Under rootless Docker the model runtime runs as that user, and
-// a supplementary group (render) would not survive into the container.
-// Render nodes are DRM's unprivileged compute interface; display (card)
-// nodes are left alone.
+// gpuRules is the udev rules that let the service user open the render
+// nodes of the GPUs the model runtime can use: an ACL entry for that one
+// uid, added whenever a node appears. AMD GPUs, and the discrete Intel Arc
+// GPUs hobkeep knows by device ID; never integrated Intel graphics, which
+// it does not use. Under rootless Docker the model runtime runs as that
+// user, and a supplementary group (render) would not survive into the
+// container. Render nodes are DRM's unprivileged compute interface;
+// display (card) nodes are left alone.
 func gpuRules(uid int) string {
 	return fmt.Sprintf(`# Written by hobkeep system install; removed by hobkeep system uninstall.
-# The hobkeep service user (uid %d) may use AMD GPUs' render nodes, so the
-# model runtime can run models on them through Vulkan. Display nodes
-# (card*) are not touched.
+# The hobkeep service user (uid %d) may use the render nodes of AMD GPUs
+# and Intel Arc GPUs, so the model runtime can run models on them through
+# Vulkan. Display nodes (card*) and integrated Intel graphics are not touched.
 SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{vendor}=="0x1002", RUN+="/usr/bin/setfacl -m u:%d:rw $devnode"
-`, uid, uid)
+SUBSYSTEM=="drm", KERNEL=="renderD*", ATTRS{vendor}=="0x8086", ATTRS{device}=="%s", RUN+="/usr/bin/setfacl -m u:%d:rw $devnode"
+`, uid, uid, strings.Join(hardware.ArcDeviceIDs(), "|"), uid)
 }
 
 // gpuAccess installs the GPU rule and applies it to the nodes there now.

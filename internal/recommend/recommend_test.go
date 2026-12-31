@@ -79,7 +79,7 @@ func summary(p Plan) string {
 func TestGolden(t *testing.T) {
 	cat := testCatalog(t)
 	machines := map[string]hardware.Report{"gpu8-synthetic": gpu8()}
-	for _, n := range []string{"windows11-ryzen9600x-rtx5060ti", "wsl2-ryzen9600x-rtx5060ti", "macbook-air-m4", "linux-nvidia-no-driver", "linux-ryzen7-rx7900xt"} {
+	for _, n := range []string{"windows11-ryzen9600x-rtx5060ti", "wsl2-ryzen9600x-rtx5060ti", "macbook-air-m4", "linux-nvidia-no-driver", "linux-ryzen7-rx7900xt", "linux-i7-10700-arc-b580"} {
 		machines[n] = fixture(t, n)
 	}
 	for name, r := range machines {

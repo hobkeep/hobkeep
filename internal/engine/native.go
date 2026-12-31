@@ -3,10 +3,10 @@ package engine
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/hobkeep/hobkeep/internal/home"
+	"github.com/hobkeep/hobkeep/internal/native"
 	"github.com/hobkeep/hobkeep/internal/stack"
 )
 
@@ -44,29 +44,9 @@ func nativeRow(ctx context.Context, root string, agent func(context.Context) str
 			break
 		}
 		r.Health = "unhealthy"
-		if answers(ctx, "http://"+r.Ports+"/health") {
+		if native.Healthy(ctx, r.Ports) {
 			r.Health = "healthy"
 		}
 	}
 	return r, true
-}
-
-// answers reports whether url, on this computer, says 200 within two
-// seconds. It uses no proxy and follows no redirect.
-func answers(ctx context.Context, url string) bool {
-	c := &http.Client{
-		Timeout:       2 * time.Second,
-		Transport:     &http.Transport{Proxy: nil, DisableKeepAlives: true},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return false
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return false
-	}
-	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
 }

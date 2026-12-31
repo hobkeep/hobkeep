@@ -163,7 +163,10 @@ func nativeDoctor(env *doctor.Env, root string) {
 	}
 	env.Native = true
 	env.NativeChecks = func(ctx context.Context) []doctor.Result {
-		return []doctor.Result{nativeAgentCheck(ctx), nativeSandboxCheck(ctx, l), nativeLoopbackCheck(nc.RuntimePort)}
+		paused, _ := stack.Paused(root)
+		return []doctor.Result{nativeAgentCheck(ctx),
+			nativeHealthCheck(ctx, nc.RuntimePort, native.AgentState(ctx), paused != nil, native.Healthy),
+			nativeSandboxCheck(ctx, l), nativeLoopbackCheck(nc.RuntimePort)}
 	}
 }
 

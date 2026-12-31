@@ -193,7 +193,10 @@ var gpuBW = []struct {
 	{"rtx 4070 super", 504}, {"rtx 4070", 504}, {"rtx 4060 ti", 288}, {"rtx 4060", 272},
 	{"rtx 3090", 936}, {"rtx 3080", 760}, {"rtx 3070", 448}, {"rtx 3060 ti", 448}, {"rtx 3060", 360},
 	{"rx 9070 xt", 640}, {"rx 7900 xtx", 960}, {"rx 7900 xt", 800}, {"rx 7600", 288},
-	{"arc b580", 456},
+	// Intel Arc: laptop parts first, since "arc a770" is in "arc a770m".
+	{"arc a770m", 512}, {"arc a730m", 336}, {"arc a550m", 224}, {"arc a370m", 112}, {"arc a350m", 112},
+	{"arc a770", 512}, {"arc a750", 512}, {"arc a580", 512}, {"arc a380", 186}, {"arc a310", 124},
+	{"arc pro b60", 456}, {"arc pro b50", 224}, {"arc b580", 456}, {"arc b570", 380},
 }
 
 func gpuBandwidth(model string) (float64, bool) {

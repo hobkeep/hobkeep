@@ -2,8 +2,9 @@
 
 `hobkeep up` runs models on an NVIDIA GPU when the machine has a working
 driver and Docker can hand the GPU to a container. On Linux it can also run
-them on an AMD GPU through Vulkan; that is **experimental** (see
-[AMD GPUs on Linux](#amd-gpus-on-linux-experimental)). It prints which it
+them on an AMD GPU or a discrete Intel Arc card through Vulkan; that is
+**experimental** (see [AMD GPUs on Linux](#amd-gpus-on-linux-experimental)
+and [Intel Arc GPUs on Linux](#intel-arc-gpus-on-linux-experimental)). It prints which it
 chose (`Runs on: ...`), and if there is a GPU it cannot use, why not.
 
 ## What you need on Linux
@@ -89,8 +90,8 @@ toolkit, through the service install the distro uses. The driver is a
 stand-in in both. It has **not yet been run on a real NVIDIA card**, on
 Linux or on Windows.
 
-AMD GPUs on Linux are tested the same way, through the service install
-and rootless Docker, with a stand-in render node (below). Intel GPUs are detected, but models run on the CPU there for now.
+AMD and Intel Arc GPUs on Linux are tested the same way, through the
+service install and rootless Docker, with a stand-in render node (below).
 
 ## AMD GPUs on Linux (experimental)
 
@@ -133,3 +134,48 @@ inside, with its owner and mode but without ACLs. `up` checks either way.
 The same caveat applies as for NVIDIA: the container can talk to the
 `amdgpu` kernel driver and Mesa's Vulkan driver, so keep the kernel and
 Mesa up to date.
+
+## Intel Arc GPUs on Linux (experimental)
+
+**Not yet run on a real Arc card.** It works the way the AMD path does,
+with the same Vulkan image (Mesa's ANV driver is in it), the same render
+node attachment and the same checks, and CI tests it the same way, with a
+stand-in Arc B580 beside integrated graphics.
+
+Only **discrete Arc cards** are used. Integrated Intel graphics share the
+system RAM, and generating tokens is limited by memory bandwidth, so they
+are about as fast as the CPU reading the same RAM (llama.cpp's own Vulkan
+measurements put Iris Xe at 0.8 to 1.2 times the CPU). They only read
+prompts faster, which is not worth a second runtime with a device
+attached. hobkeep lists them and says why it runs models on the CPU.
+
+Linux does not report an Arc card's memory (the `xe` driver dropped its
+sysfs file, and `i915` never had one). So hobkeep knows the cards by PCI
+device ID, with the memory each is sold with:
+
+| Card | Memory |
+| --- | --- |
+| Arc A310, A380, A580, A750 | 4, 6, 8, 8 GB |
+| Arc A770 | 8 or 16 GB |
+| Arc A350M, A370M, A550M, A730M, A770M (laptops) | 4, 4, 8, 8 or 12, 16 GB |
+| Arc B570, B580 | 10, 12 GB |
+| Arc Pro B50, Pro B60 | 16, 24 GB |
+
+Where a card is sold in two sizes, hobkeep takes the larger only if the
+card's memory window (PCI BAR 2, which covers all of it with Resizable BAR
+on) is at least that big, else the smaller. Too low a guess only wastes
+memory; too high a guess runs out of it. A card not in the list runs models
+on the CPU.
+
+What it needs:
+
+- The `xe` or `i915` kernel driver and a render node for the card. Battlemage
+  (B-series) cards need Linux 6.12 or later. Turn on Resizable BAR in the
+  firmware settings, as Intel advises for Arc anyway.
+- An x86-64 machine, and `sudo hobkeep system install` with the `acl`
+  package, as for AMD. The udev rule gives the `_hobkeep` user the render
+  nodes of the listed Arc cards only, by device ID, never those of
+  integrated graphics.
+
+An NVIDIA GPU is used in preference to an AMD one, and an AMD one to an
+Arc card; the runtime uses one vendor's cards at a time.

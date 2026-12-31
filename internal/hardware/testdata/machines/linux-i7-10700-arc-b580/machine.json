@@ -1,0 +1,6 @@
+{
+  "goos": "linux",
+  "goarch": "amd64",
+  "description": "Ubuntu 24.04, Core i7-10700 with UHD Graphics 630 (i915), Arc B580 12GB (xe) with Resizable BAR on, 64GB, NVMe root + SATA HDD + USB SSD",
+  "source": "synthetic"
+}

@@ -33,8 +33,9 @@ func RenderNodeOK(path string) bool { return renderNodeRE.MatchString(path) }
 // gpuPick is the GPU models run on. The zero value is the CPU.
 type gpuPick struct {
 	Name string
-	// Vendor is hardware.VendorNVIDIA (CUDA, through CDI) or
-	// hardware.VendorAMD (Vulkan, through the render nodes).
+	// Vendor is hardware.VendorNVIDIA (CUDA, through CDI), or
+	// hardware.VendorAMD or hardware.VendorIntel (Vulkan, through the
+	// render nodes).
 	Vendor      string
 	RenderNodes []string
 }
@@ -52,25 +53,33 @@ var deviceCheck = func(ctx context.Context, d Docker, image, user, node string) 
 // pickGPU returns the GPU models will run on, or the zero gpuPick for the
 // CPU. An NVIDIA GPU needs a working driver (hardware detection) and a
 // Docker daemon that offers it through CDI; one is preferred to an AMD
-// GPU, which needs its render node to open for the runtime's user (image
-// and user: hobkeep's own image runs the check). When there is a GPU it
+// or Intel Arc GPU, which needs its render node to open for the runtime's
+// user (image and user: hobkeep's own image runs the check). AMD comes
+// before Intel, and one vendor at a time, since a mixed pair is rare and
+// untested. When there is a GPU it
 // cannot use, it says why: falling back to the CPU silently would look
 // like a slow model.
 func pickGPU(ctx context.Context, d Docker, out io.Writer, r hardware.Report, image, user string) gpuPick {
 	if name := pickNVIDIA(ctx, d, out, r); name != "" {
 		return gpuPick{Name: name, Vendor: hardware.VendorNVIDIA}
 	}
-	return pickAMD(ctx, d, out, r, image, user)
+	if p := pickVulkan(ctx, d, out, r, hardware.VendorAMD, image, user); p.Name != "" {
+		return p
+	}
+	return pickVulkan(ctx, d, out, r, hardware.VendorIntel, image, user)
 }
 
-// pickAMD returns the AMD GPUs models run on through Vulkan. Experimental:
-// it has not yet been run on a real card.
-func pickAMD(ctx context.Context, d Docker, out io.Writer, r hardware.Report, image, user string) gpuPick {
+// pickVulkan returns one vendor's GPUs that models run on through Vulkan.
+// Experimental: it has not yet been run on a real card.
+func pickVulkan(ctx context.Context, d Docker, out io.Writer, r hardware.Report, vendor, image, user string) gpuPick {
 	var p gpuPick
 	var names []string
 	for _, g := range r.GPUs {
-		if g.Vendor != hardware.VendorAMD {
+		if g.Vendor != vendor {
 			continue
+		}
+		if vendor == hardware.VendorIntel && g.MemoryBytes == 0 {
+			continue // integrated graphics: never used, so not worth a note on every laptop
 		}
 		if !g.Usable {
 			fmt.Fprintf(out, "note: %s is not usable (%s)\n", g.Model, g.Reason)
@@ -94,7 +103,7 @@ func pickAMD(ctx context.Context, d Docker, out io.Writer, r hardware.Report, im
 	if len(names) == 0 {
 		return gpuPick{}
 	}
-	p.Name, p.Vendor = strings.Join(names, ", ")+" (Vulkan, experimental)", hardware.VendorAMD
+	p.Name, p.Vendor = strings.Join(names, ", ")+" (Vulkan, experimental)", vendor
 	return p
 }
 
